@@ -1,0 +1,9 @@
+# Tým # – šablona, zatím bez aktivních vlastníků.
+# GitHub uživatelská jména členů a zástupce správce dosud nejsou známá.
+# Pravidla aktivuje správce po přijetí pozvánek členy týmu.
+# Každé pravidlo musí mít nejméně dva vlastníky s právem zápisu.
+# Obecné pravidlo patří první; platí poslední odpovídající řádek.
+# Nahraďte níže uvedené zástupné účty skutečnými a odstraňte úvodní #.
+*         @uzivaltel1  @uzivaltel2  @uzivaltel3
+/fabric/  @uzivaltel1  @uzivaltel2  @uzivaltel3
+/.github/ @uzivaltel1  @uzivaltel2  @uzivaltel3
