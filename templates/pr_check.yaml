@@ -1,0 +1,20 @@
+name: PR Check
+
+on:
+  pull_request:
+    branches: [main, dev]
+
+permissions:
+  contents: read        # checkout kódu
+  pull-requests: read   # seznam commitů PR pro kontrolu zpráv
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  guild:
+    uses: MrLogEN/4it433-git-guild/.github/workflows/ci.yml
+    with:
+      enforce-commit-messages: true
+    secrets: inherit    # předá GITLEAKS_LICENSE, pokud ho repozitář má (jen u organizací)
