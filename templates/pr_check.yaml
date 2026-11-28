@@ -1,0 +1,19 @@
+name: PR Check
+
+on:
+  pull_request:
+    branches: [main, dev]
+
+permissions:
+  contents: read        # checkout kódu
+  pull-requests: read   # seznam commitů PR pro kontrolu zpráv
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  guild:
+    uses: MrLogEN/4it433-git-guild/.github/workflows/pr_check.yaml@main
+    with:
+      enforce-commit-messages: false   # zatím jen varuje, později bude true

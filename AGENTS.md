@@ -1,0 +1,38 @@
+# Pokyny pro AI agenty
+
+Tento repozitář patří guildě Git, CI/CD a governance předmětu 4it433. Obsahuje závazná pravidla pro práci týmů v MS Fabric a na GitHubu, šablony rulesetů a reusable workflow s kontrolami pro Pull Requesty.
+
+## Kde jsou pravidla
+
+Závazná jsou jen pravidla ve složce `standards/` na větvi `main`. Než něco commitneš, pojmenuješ nebo navrhneš, přečti si příslušný soubor. Shrnutí níže je jen orientační, při rozporu platí soubor ve `standards/`.
+
+| Soubor | Kdy ho číst |
+| --- | --- |
+| `standards/commit.md` | před každým commitem a před založením PR |
+| `standards/model_vetvi.md` | před prací s větvemi, PR a releasy |
+| `standards/pojmenovani_tabulek.md` | při pojmenování položky ve Fabricu, tabulky nebo sloupce |
+| `templates/README.md` | při práci s rulesety a s formátem commit zpráv v rulesetu |
+| `README.md` | jak týmy zapojí kontroly do svého repozitáře |
+
+## Nejdůležitější pravidla
+
+- **Commit zprávy** mají tvar `oblast(předmět)!: popis`. Oblasti: `ingest`, `bronze`, `silver`, `dq`, `gov`, `sablony`, `ci`, `infra`, `docs`, `milnik`. Popis je česky s diakritikou, začíná malým písmenem a podstatným jménem děje (`přidání`, `oprava`, `úprava`), nemá tečku na konci. Celý první řádek má nejvýš 72 znaků. Jedna oblast na commit.
+- **Názvy PR** mají stejný formát jako commit zprávy.
+- **Větve:** `main` je schválený stav, `dev` pracovní. Do `main` se nikdy necommituje přímo, jen přes PR z `dev`. Krátkodobé větve pojmenuj `docs/<popis>` nebo `ci/<popis>` a veď je z `dev` zpět do `dev`. Historii `main` a `dev` nikdy nepřepisuj (žádný force push).
+- **Pojmenování:** vše `snake_case`, malými písmeny, bez diakritiky. Položky mají prefixy `lh_`, `nb_`, `pl_`, `cj_`, `env_`, tabulky `bronze_`, `silver_`, `quarantine_`, `meta_`. Technické sloupce začínají podtržítkem (`_source`, `_ingested_at`, `_run_id`).
+- **Žádná tajemství ani data v repozitáři:** tokeny, hesla a klíče nepatří do kódu ani do commitů. Data (`*.parquet`, `*.csv`, výstupy) se do Gitu necommitují.
+
+## Struktura repozitáře
+
+| Cesta | Obsah |
+| --- | --- |
+| `standards/` | závazná pravidla |
+| `templates/` | soubory, které si týmy kopírují: rulesety (`*.json`), volající workflow `pr_check.yaml`, šablona PR, `AGENTS.md` a `CLAUDE.md` pro agenty týmů. Tyto pokyny neplatí pro práci v tomto repozitáři. Při změně standardu je ale aktualizuj taky |
+| `.github/workflows/pr_check.yaml` | reusable workflow (`on: workflow_call`) s kontrolami. Týmy ho volají přes `templates/pr_check.yaml` |
+
+## Při úpravách v tomto repozitáři
+
+- Dokumentaci piš česky, stručně a konkrétně, ve stylu stávajících souborů ve `standards/`.
+- Změna pravidla musí být ve všech místech, která ho používají. Například regex commit zpráv je v `standards/commit.md`, `templates/README.md`, `templates/commit-message-format.json` a v `.github/workflows/pr_check.yaml`.
+- Reusable workflow volají týmové repozitáře přes `@main`. Změna v `.github/workflows/pr_check.yaml` se po merge do `main` projeví u všech týmů najednou. Nepřidávej povinné vstupy a nepřejmenovávej existující, rozbilo by to týmům CI.
+- Do `standards/` a do pokynů pro agenty piš jen pravidla, která guilda schválila. Když si nejsi jistý, jestli je pravidlo domluvené, zeptej se, místo abys ho vymýšlel.

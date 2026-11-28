@@ -1,0 +1,33 @@
+# Pokyny pro AI agenty
+
+Tento repozitář je týmový projekt předmětu 4it433 v MS Fabric a na GitHubu.
+
+## Kde jsou pravidla
+
+Závazná pravidla práce s Gitem a GitHubem určuje guilda Git, CI/CD a governance v repozitáři [MrLogEN/4it433-git-guild](https://github.com/MrLogEN/4it433-git-guild). Platí jen to, co je ve větvi `main` ve složce `standards/`. Než něco commitneš, pojmenuješ nebo navrhneš, přečti si příslušný soubor. Shrnutí níže je jen orientační, při rozporu platí guildovní standard.
+
+| Standard | Kdy ho číst |
+| --- | --- |
+| [Konvence commit zpráv](https://github.com/MrLogEN/4it433-git-guild/blob/main/standards/commit.md) | před každým commitem a před založením PR |
+| [Model větví](https://github.com/MrLogEN/4it433-git-guild/blob/main/standards/model_vetvi.md) | před prací s větvemi, PR a releasy |
+| [Konvence pojmenování](https://github.com/MrLogEN/4it433-git-guild/blob/main/standards/pojmenovani_tabulek.md) | při pojmenování položky ve Fabricu, tabulky nebo sloupce |
+
+## Nejdůležitější pravidla
+
+- **Commit zprávy** mají tvar `oblast(předmět)!: popis`. Oblasti: `ingest`, `bronze`, `silver`, `dq`, `gov`, `sablony`, `ci`, `infra`, `docs`, `milnik`. Popis je česky s diakritikou, začíná malým písmenem a podstatným jménem děje (`přidání`, `oprava`, `úprava`), nemá tečku na konci. Celý první řádek má nejvýš 72 znaků. Jedna oblast na commit. `!` označuje změnu, která rozbije navazující práci (schéma tabulky, přejmenování sloupce).
+- **Názvy PR** mají stejný formát. PR vyplňuje šablonu `.github/pull_request_template.md` včetně checklistu.
+- **Větve:** `main` je schválený stav, `dev` pracovní a je napojený na workspace DEV ve Fabricu. Do `main` se nikdy necommituje přímo, jen přes PR z `dev`, který schvaluje jiný člen týmu než autor. Historii `main` a `dev` nikdy nepřepisuj (žádný force push).
+- **Fabric položky** se commitují z Fabricu přes panel Source control do `dev`. Před commitem se ve Fabricu klikne na **Update**.
+- **Pojmenování:** vše `snake_case`, malými písmeny, bez diakritiky.
+    - položky: `lh_team_<číslo>`, `nb_<vrstva>_<zdroj nebo tabulka>`, `pl_<účel>`, `cj_<zdroj>`, `env_<účel>`; vrstva je `ingest`, `bronze`, `silver`, `dq` nebo `gov`
+    - tabulky: jen prefixy `bronze_`, `silver_`, `quarantine_`, `meta_`
+    - technické sloupce: `_source`, `_ingested_at`, `_run_id` (Bronze), `_valid_from`, `_valid_to`, `_is_current`, `_dq_issues` (Silver)
+- **V kódu nejsou tokeny, hesla ani klíče** a **v repozitáři nejsou data** (parquet, CSV, výstupy).
+
+## Kontroly v CI
+
+Každý PR do `main` a `dev` spouští kontroly guildy (`.github/workflows/pr_check.yaml`): tajné klíče (gitleaks), lint (ruff) a formát commit zpráv. Pokud kontrola selže, oprav příčinu dalším commitem. Kontrolu nevypínej, neobcházej a `.github/workflows/pr_check.yaml` neupravuj, spravuje ho guilda.
+
+## Když si nejsi jistý
+
+Když pravidlo ve standardech guildy chybí nebo je nejasné, zeptej se uživatele, místo abys ho vymýšlel. Změny pravidel se navrhují pull requestem do repozitáře guildy, ne v tomto repozitáři.

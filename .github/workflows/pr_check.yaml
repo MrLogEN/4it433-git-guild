@@ -1,0 +1,167 @@
+name: Guild CI
+
+on:
+  workflow_call:
+    inputs:
+      enforce-commit-messages:
+        description: "true = zpráva commitu mimo konvenci PR zablokuje, false = jen varování"
+        type: boolean
+        default: false
+
+jobs:
+  secrets:
+    name: Tajné klíče (gitleaks)
+    runs-on: ubuntu-latest
+    env:
+      GITLEAKS_VERSION: 8.21.2
+      BASE: ${{ github.event.pull_request.base.sha }}
+      HEAD: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Instalace gitleaks
+        run: |
+          curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" \
+            | tar -xz -C "$RUNNER_TEMP" gitleaks
+
+      - name: Hledání tajných klíčů
+        run: |
+          # U PR jen commity z PR, jinak celá historie
+          range=()
+          [ -n "$BASE" ] && range=("--log-opts=$BASE..$HEAD")
+          "$RUNNER_TEMP/gitleaks" git "${range[@]}" --redact --no-banner --exit-code 0 \
+            --report-format json --report-path gitleaks.json
+
+          python3 - <<'EOF'
+          import json, os, sys
+
+          def prop(v):  # escapování hodnot ve workflow commands
+              return str(v).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A").replace(":", "%3A").replace(",", "%2C")
+
+          findings = json.load(open("gitleaks.json"))
+          rows = ["### Tajné klíče (gitleaks)", ""]
+          if not findings:
+              rows.append("✅ Nic nenalezeno.")
+          else:
+              rows += ["| Soubor | Řádek | Pravidlo | Commit |", "| --- | --- | --- | --- |"]
+              for f in findings:
+                  sha = f["Commit"][:7]
+                  msg = f"{f['Description']} ({f['RuleID']}) v commitu {sha}".replace("%", "%25").replace("\n", "%0A")
+                  print(f"::error file={prop(f['File'])},line={f['StartLine']},title=Tajný klíč::{msg}")
+                  file_cell = f["File"].replace("|", "\\|")
+                  rows.append(f"| `{file_cell}` | {f['StartLine']} | {f['RuleID']} | {sha} |")
+              rows += ["", "Klíč odstraňte a zneplatněte. V historii Gitu zůstává i po smazání ze souboru."]
+
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
+              out.write("\n".join(rows) + "\n")
+
+          if findings:
+              sys.exit(f"Nalezených tajných klíčů: {len(findings)}")
+          EOF
+
+  lint:
+    name: Lint (ruff)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Výchozí konfigurace, pokud ji repozitář nemá
+        run: |
+          if [ ! -f ruff.toml ] && [ ! -f .ruff.toml ] && ! grep -qs '^\[tool.ruff' pyproject.toml; then
+            echo "Repozitář nemá vlastní konfiguraci ruffu, použije se výchozí konfigurace guildy."
+            cat > ruff.toml <<'EOF'
+          target-version = "py311"
+          line-length = 120
+          extend-exclude = [".venv"]
+          builtins = ["notebookutils", "mssparkutils", "display", "spark"]
+
+          [lint]
+          select = ["E4", "E7", "E9", "F", "B"]
+
+          [lint.per-file-ignores]
+          "fabric/**/notebook-content.py" = ["E402", "B018", "F811"]
+          EOF
+          fi
+
+      - name: Ruff
+        run: |
+          rc=0
+          pipx run ruff check --output-format=github . || rc=$?
+          {
+            echo "### Lint (ruff)"
+            echo
+            if [ "$rc" -eq 0 ]; then
+              echo "✅ Bez chyb."
+            else
+              echo '```'
+              pipx run ruff check --output-format=concise --exit-zero . | head -n 200
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
+
+  commit-messages:
+    name: Zprávy commitů (konvence)
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR: ${{ github.event.pull_request.number }}
+      PR_TITLE: ${{ github.event.pull_request.title }}
+      ENFORCE: ${{ inputs.enforce-commit-messages }}
+    steps:
+      - name: Kontrola zpráv commitů a názvu PR
+        run: |
+          gh api --paginate "repos/${{ github.repository }}/pulls/$PR/commits" \
+            --jq '.[] | {sha: .sha[0:7], msg: (.commit.message | split("\n")[0])}' > commits.jsonl
+
+          python3 - <<'EOF'
+          import json, os, re, sys
+
+          AREAS = "ingest|bronze|silver|dq|gov|sablony|ci|infra|docs|milnik"
+          FORMAT = re.compile(rf"^({AREAS})(\([a-z0-9_-]+\))?!?: \S")
+          SKIP = ("Merge ", 'Revert "')
+          MAX_LEN = 72
+
+          def problem(line):
+              if line.startswith(SKIP):
+                  return None
+              if not FORMAT.match(line):
+                  return "neodpovídá formátu oblast(předmět)!: popis"
+              if len(line) > MAX_LEN:
+                  return f"příliš dlouhá ({len(line)} znaků, max {MAX_LEN})"
+              if line.endswith("."):
+                  return "tečka na konci"
+              popis = line.split(": ", 1)[1]
+              if popis[0].isupper():
+                  return "popis začíná velkým písmenem"
+              return None
+
+          items = [("název PR", os.environ["PR_TITLE"])]
+          with open("commits.jsonl") as f:
+              items += [(c["sha"], c["msg"]) for c in map(json.loads, f)]
+
+          enforce = os.environ["ENFORCE"] == "true"
+          level = "error" if enforce else "warning"
+          bad = 0
+          rows = ["### Zprávy commitů", "",
+                  "Konvence: https://github.com/MrLogEN/4it433-git-guild/blob/main/standards/commit.md", "",
+                  "| Commit | Zpráva | Výsledek |", "| --- | --- | --- |"]
+
+          for ref, msg in items:
+              p = problem(msg)
+              if p:
+                  bad += 1
+                  print(f"::{level}::{ref}: {p} – {msg}")
+              result = "přeskočeno" if msg.startswith(SKIP) else ("❌ " + p if p else "✅")
+              safe_msg = msg.replace("|", "\\|")
+              rows.append(f"| {ref} | {safe_msg} | {result} |")
+
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
+              f.write("\n".join(rows) + "\n")
+
+          if bad and enforce:
+              sys.exit(f"Zpráv mimo konvenci: {bad}")
+          EOF
