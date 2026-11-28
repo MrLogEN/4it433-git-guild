@@ -28,13 +28,16 @@ Co se kontroluje:
 | Lint (ruff) | Chyby v Python kódu a v noteboocích (`notebook-content.py`) |
 | Zprávy commitů | Název PR a zprávy commitů podle [konvence](standards/commit.md) |
 
-Když kontrola neprojde, PR dostane červený křížek a chyby se ukážou v souhrnu jobu. Opravte je dalším commitem do stejné větve, kontroly se spustí znovu.
+Výsledky najdete na dvou místech:
+
+- **Anotace v PR:** chyby z gitleaks a ruffu se ukážou přímo u konkrétního řádku na záložce **Files changed**. GitHub zobrazí nejvýš 10 anotací na krok, zbytek je v souhrnu.
+- **Souhrn jobu:** na záložce **Checks** (nebo v detailu běhu v **Actions**) je pro každou kontrolu tabulka nebo výpis všech nálezů.
+
+Když kontrola neprojde, PR dostane červený křížek. Chyby opravte dalším commitem do stejné větve, kontroly se spustí znovu.
 
 Nastavení v `pr_check.yaml`:
 
 - `enforce-commit-messages` je v šabloně `false`: zpráva mimo konvenci zatím jen vyvolá varování a kontrola projde. Pro počáteční onboarding to není vyžadované. V budoucnu bude dodržování konvence povinné a hodnota se změní na `true`, takže kvůli zprávě mimo konvenci kontrola selže. Pište proto zprávy podle [konvence](standards/commit.md) už teď.
 - Vlastní nastavení ruffu dáte do `ruff.toml` v kořeni repozitáře. Bez něj se použije výchozí konfigurace guildy.
-- `GITLEAKS_LICENSE` potřebují jen repozitáře v GitHub organizaci. Uložte ho do **Settings → Secrets and variables → Actions**. U osobního účtu ho nenastavujte.
-
 ## Navrhování změn
 Změny jsou navrhovány jednotlivými squady pomocí pull requestu. *ještě bude upřesněno*.

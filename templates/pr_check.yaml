@@ -17,4 +17,3 @@ jobs:
     uses: MrLogEN/4it433-git-guild/.github/workflows/pr_check.yaml@main
     with:
       enforce-commit-messages: false   # zatím jen varuje, později bude true
-    secrets: inherit    # předá GITLEAKS_LICENSE, pokud ho repozitář má (jen u organizací)

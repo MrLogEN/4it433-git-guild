@@ -7,25 +7,59 @@ on:
         description: "true = zpráva commitu mimo konvenci PR zablokuje, false = jen varování"
         type: boolean
         default: false
-    secrets:
-      GITLEAKS_LICENSE:
-        description: "Potřeba jen u repozitářů v organizaci, osobní účty ho nepotřebují"
-        required: false
 
 jobs:
   secrets:
     name: Tajné klíče (gitleaks)
     runs-on: ubuntu-latest
+    env:
+      GITLEAKS_VERSION: 8.21.2
+      BASE: ${{ github.event.pull_request.base.sha }}
+      HEAD: ${{ github.event.pull_request.head.sha }}
     steps:
       - uses: actions/checkout@v6
         with:
-          fetch-depth: 0   
+          fetch-depth: 0
 
-      - uses: gitleaks/gitleaks-action@v3
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GITLEAKS_LICENSE: ${{ secrets.GITLEAKS_LICENSE }}
-          GITLEAKS_ENABLE_COMMENTS: false  
+      - name: Instalace gitleaks
+        run: |
+          curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" \
+            | tar -xz -C "$RUNNER_TEMP" gitleaks
+
+      - name: Hledání tajných klíčů
+        run: |
+          # U PR jen commity z PR, jinak celá historie
+          range=()
+          [ -n "$BASE" ] && range=("--log-opts=$BASE..$HEAD")
+          "$RUNNER_TEMP/gitleaks" git "${range[@]}" --redact --no-banner --exit-code 0 \
+            --report-format json --report-path gitleaks.json
+
+          python3 - <<'EOF'
+          import json, os, sys
+
+          def prop(v):  # escapování hodnot ve workflow commands
+              return str(v).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A").replace(":", "%3A").replace(",", "%2C")
+
+          findings = json.load(open("gitleaks.json"))
+          rows = ["### Tajné klíče (gitleaks)", ""]
+          if not findings:
+              rows.append("✅ Nic nenalezeno.")
+          else:
+              rows += ["| Soubor | Řádek | Pravidlo | Commit |", "| --- | --- | --- | --- |"]
+              for f in findings:
+                  sha = f["Commit"][:7]
+                  msg = f"{f['Description']} ({f['RuleID']}) v commitu {sha}".replace("%", "%25").replace("\n", "%0A")
+                  print(f"::error file={prop(f['File'])},line={f['StartLine']},title=Tajný klíč::{msg}")
+                  file_cell = f["File"].replace("|", "\\|")
+                  rows.append(f"| `{file_cell}` | {f['StartLine']} | {f['RuleID']} | {sha} |")
+              rows += ["", "Klíč odstraňte a zneplatněte. V historii Gitu zůstává i po smazání ze souboru."]
+
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
+              out.write("\n".join(rows) + "\n")
+
+          if findings:
+              sys.exit(f"Nalezených tajných klíčů: {len(findings)}")
+          EOF
 
   lint:
     name: Lint (ruff)
@@ -52,7 +86,21 @@ jobs:
           fi
 
       - name: Ruff
-        run: pipx run ruff check --output-format=github .
+        run: |
+          rc=0
+          pipx run ruff check --output-format=github . || rc=$?
+          {
+            echo "### Lint (ruff)"
+            echo
+            if [ "$rc" -eq 0 ]; then
+              echo "✅ Bez chyb."
+            else
+              echo '```'
+              pipx run ruff check --output-format=concise --exit-zero . | head -n 200
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
 
   commit-messages:
     name: Zprávy commitů (konvence)
