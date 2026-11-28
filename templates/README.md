@@ -10,6 +10,14 @@ Doporučený postup je **pracovní větev → `dev` → `main`**. Změny z praco
 | [`dev-protection.json`](dev-protection.json) | Vyžaduje schválený PR pro změny v `dev`. |
 | [`commit-message-format.json`](commit-message-format.json) | Kontroluje zprávy commitů na všech větvích. Vyžaduje, aby cílový repozitář podporoval **Restrict commit metadata**. |
 
+Další soubory pro týmové repozitáře (postup zapojení je v [hlavním README](../README.md#zapojení-kontrol-do-týmového-repozitáře)):
+
+| Soubor | Kam ho dát | K čemu |
+| --- | --- | --- |
+| [`pr_check.yaml`](pr_check.yaml) | `.github/workflows/pr_check.yaml` | Spouští kontroly guildy u každého PR |
+| [`pull_request_template.md`](pull_request_template.md) | `.github/pull_request_template.md` | Šablona popisu PR s checklistem |
+| [`AGENTS.md`](AGENTS.md), [`CLAUDE.md`](CLAUDE.md) | kořen repozitáře | Pokyny pro AI asistenty podle pravidel guildy |
+
 Obě šablony ochrany větví vyžadují schválení od code ownera a schválení posledního pushnutí, které změnilo obsah PR, někým jiným než jeho autorem. Jedno schválení může splnit obě podmínky, pokud ho po posledním pushnutí udělí code owner, který tento push neprovedl.
 
 ### Formát zpráv commitů

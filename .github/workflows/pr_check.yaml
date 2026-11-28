@@ -99,7 +99,7 @@ jobs:
           level = "error" if enforce else "warning"
           bad = 0
           rows = ["### Zprávy commitů", "",
-                  "Konvence: `docs/KONVENCE_COMMITU.md`", "",
+                  "Konvence: https://github.com/MrLogEN/4it433-git-guild/blob/main/standards/commit.md", "",
                   "| Commit | Zpráva | Výsledek |", "| --- | --- | --- |"]
 
           for ref, msg in items:
