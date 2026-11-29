@@ -2,10 +2,10 @@
  
 <!-- Jednou až třemi větami: co PR přináší a proč. -->
  
-**Oblast:** <!-- ingest / bronze / silver / dq / gov / sablony / ci / infra / docs / milnik -->
+**Oblast:** <!-- ingest / bronze / silver / dq / gov / explore / sablony / ci / infra / docs / milnik -->
  
 **Dotčené položky a tabulky:**
-<!-- např. nb_silver_cestujici, silver_cestujici -->
+<!-- např. nb_silver_cestujici, silver.cestujici -->
  
 ## Jak bylo ověřeno
  

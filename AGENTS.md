@@ -16,10 +16,10 @@ Závazná jsou jen pravidla ve složce `standards/` na větvi `main`. Než něco
 
 ## Nejdůležitější pravidla
 
-- **Commit zprávy** mají tvar `oblast(předmět)!: popis`. Oblasti: `ingest`, `bronze`, `silver`, `dq`, `gov`, `sablony`, `ci`, `infra`, `docs`, `milnik`. Popis je česky s diakritikou, začíná malým písmenem a podstatným jménem děje (`přidání`, `oprava`, `úprava`), nemá tečku na konci. Celý první řádek má nejvýš 72 znaků. Jedna oblast na commit.
+- **Commit zprávy** mají tvar `oblast(předmět)!: popis`. Oblasti: `ingest`, `bronze`, `silver`, `dq`, `gov`, `explore`, `sablony`, `ci`, `infra`, `docs`, `milnik`. Popis je česky s diakritikou, začíná malým písmenem a podstatným jménem děje (`přidání`, `oprava`, `úprava`), nemá tečku na konci. Celý první řádek má nejvýš 72 znaků. Jedna oblast na commit.
 - **Názvy PR** mají stejný formát jako commit zprávy.
 - **Větve:** `main` je schválený stav, `dev` pracovní. Do `main` se nikdy necommituje přímo, jen přes PR z `dev`. Krátkodobé větve pojmenuj `docs/<popis>` nebo `ci/<popis>` a veď je z `dev` zpět do `dev`. Historii `main` a `dev` nikdy nepřepisuj (žádný force push).
-- **Pojmenování:** vše `snake_case`, malými písmeny, bez diakritiky. Položky mají prefixy `lh_`, `nb_`, `pl_`, `cj_`, `env_`, tabulky `bronze_`, `silver_`, `quarantine_`, `meta_`. Technické sloupce začínají podtržítkem (`_source`, `_ingested_at`, `_run_id`).
+- **Pojmenování:** vše `snake_case`, malými písmeny, bez diakritiky. Položky mají prefixy `lh_`, `nb_`, `pl_`, `cj_`, `env_`, notebooky na průzkum dat `nb_explore_`. Tabulky leží ve schématech `bronze`, `silver`, `meta` bez prefixu vrstvy v názvu (`bronze.cestujici`), karanténa ve schématu své vrstvy s prefixem `quarantine_` (`silver.quarantine_cestujici`). Technické sloupce začínají podtržítkem (`_source`, `_ingested_at`, `_run_id`).
 - **Žádná tajemství ani data v repozitáři:** tokeny, hesla a klíče nepatří do kódu ani do commitů. Data (`*.parquet`, `*.csv`, výstupy) se do Gitu necommitují.
 
 ## Struktura repozitáře

@@ -28,6 +28,7 @@ tělo (volitelné)
 | `bronze` | Ukládání surových dat do Bronze, technické sloupce, kontrola počtů | `nb_bronze_*` |
 | `silver` | Čištění, typy, deduplikace, číselníky, propojení, historizace (SCD2) | `nb_silver_*` |
 | `dq` | Pravidla kvality dat, karanténa, DQ report | DQ notebooky, pravidla |
+| `explore` | Průzkum dat, který se nespouští automaticky | `nb_explore_*` |
 | `gov` | Governance: datový slovník, klasifikace sloupců, pseudonymizace, matice rolí, datové kontrakty | `docs/slovnik/`, kontrakty |
 | `sablony` | Kostra notebooku, sdílený notebook `nb_common`, šablona README a PR | `nb_common`, `.github/pull_request_template.md` |
 | `ci` | GitHub Actions a kontrolní skripty | `.github/workflows/`, `ci/` |
@@ -68,11 +69,12 @@ silver(prepravni_kontrola): sjednocení druhu dopravy na BUS/TRAM/METRO/TROLLEYB
 silver!: přejmenování person_id na person_sk v kontrolách
 dq: přidání příznaku pro události s časem v budoucnosti
 dq(refund): oprava detekce FAILED vratek po COMPLETED
+explore(zastavky): přidání průzkumu výběru zastávek
 gov: klasifikace sloupců tabulky cestujici
 gov: pravidla pseudonymizace osobních údajů
 sablony: přidání write_bronze() do nb_common
 sablony!: změna signatury log_run() na log_run(run_id, tabulka, pocet)
-ci: kontrola prefixů tabulek v noteboocích
+ci: kontrola schémat tabulek v noteboocích
 ci: přepnutí kontroly tajných klíčů na blokující
 infra: vytvoření lakehouse lh_team_12
 docs: doplnění výsledků milníku 1 do README
@@ -125,9 +127,9 @@ Commitujte po každém ucelém kroku, ne po každé drobné úpravě a ne až na
 CI kontroluje první řádek každého commitu v PR tímto regulárním výrazem:
 
 ```
-^(ingest|bronze|silver|dq|gov|sablony|ci|infra|docs|milnik)(\([a-z0-9_-]+\))?!?: \S.{0,70}$
+^(ingest|bronze|silver|dq|gov|explore|sablony|ci|infra|docs|milnik)(\([a-z0-9_-]+\))?!?: \S.{0,70}$
 ```
 
-Přeskakuje commity začínající `Merge ` a `Revert "`. Kontrola zatím jen **varuje**, PR neblokuje. Na blokující ji přepneme, až si na konvenci zvykne většina týmů.
+Tělo zprávy se nekontroluje. Přeskakuje commity začínající `Merge ` a `Revert "`. Stejný první řádek a stejné výjimky hlídá i ruleset [`commit-message-format.json`](../templates/commit-message-format.json), pokud ho tým naimportuje. Kontrola v CI zatím jen **varuje**, PR neblokuje. Na blokující ji přepneme, až si na konvenci zvykne většina týmů.
 
 Když CI nahlásí chybu u commitu, který je už v `dev`, nepřepisujte historii. Další commity pište správně a v PR to uveďte do popisu.

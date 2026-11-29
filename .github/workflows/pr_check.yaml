@@ -120,7 +120,7 @@ jobs:
           python3 - <<'EOF'
           import json, os, re, sys
 
-          AREAS = "ingest|bronze|silver|dq|gov|sablony|ci|infra|docs|milnik"
+          AREAS = "ingest|bronze|silver|dq|gov|explore|sablony|ci|infra|docs|milnik"
           FORMAT = re.compile(rf"^({AREAS})(\([a-z0-9_-]+\))?!?: \S")
           SKIP = ("Merge ", 'Revert "')
           MAX_LEN = 72

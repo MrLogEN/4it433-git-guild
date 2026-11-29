@@ -17,7 +17,7 @@
         "name": "Required commit message format",
         "operator": "regex",
         "negate": false,
-        "pattern": "^(ingest|bronze|silver|dq|gov|sablony|ci|infra|docs|milnik)(\\([a-z0-9_-]+\\))?!?: \\S.{0,70}\\n?$"
+        "pattern": "^(?:Merge |Revert \"|(ingest|bronze|silver|dq|gov|explore|sablony|ci|infra|docs|milnik)(\\([a-z0-9_-]+\\))?!?: \\S.{0,70}(?:\\n|$))"
       }
     }
   ]

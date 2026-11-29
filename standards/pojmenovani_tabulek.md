@@ -1,6 +1,6 @@
 # Konvence pojmenování
  
-Všechny názvy jsou **malými písmeny, bez diakritiky, slova oddělená podtržítkem** (`snake_case`). Prefix vždy říká, o jakou věc jde. CI kontroluje prefixy položek, tabulek a technických sloupců.
+Všechny názvy jsou **malými písmeny, bez diakritiky, slova oddělená podtržítkem** (`snake_case`). U položek říká prefix, o jakou věc jde, u tabulek to říká schéma. CI kontroluje prefixy položek, schémata tabulek a technické sloupce.
  
 ## Položky ve Fabricu
  
@@ -13,21 +13,32 @@ Všechny názvy jsou **malými písmeny, bez diakritiky, slova oddělená podtr�
 | Copy job | `cj_<zdroj>` | `cj_sql4it433` |
 | Prostředí (Environment) | `env_<účel>` | `env_python` |
  
-Vrstva v názvu notebooku je jedna z: `ingest`, `bronze`, `silver`, `dq`, `gov`.
+Vrstva v názvu notebooku je jedna z: `ingest`, `bronze`, `silver`, `dq`, `gov`, `explore`.
+
+### Průzkum dat
+
+Průzkum dat (prohlížení, ad-hoc dotazy, zkoušení výběrů, např. výběr zastávek) patří jen do notebooků `nb_explore_<téma>`, např. `nb_explore_vyber_zastavek`.
+
+- Notebooky `nb_explore_*` se nespouštějí automaticky: nevolá je pipeline, jiný notebook ani plán.
+- Notebooky, které se spouštějí automaticky (z pipeline nebo podle plánu), průzkumný kód neobsahují.
  
 ## Tabulky
  
+Vrstvu tabulky určuje **schéma**, ne prefix v názvu. Lakehouse proto musí mít zapnutá schémata (Lakehouse schemas).
+
 | Druh | Formát | Příklad |
 | --- | --- | --- |
-| Bronze | `bronze_<entita>` nebo `bronze_<zdroj>_<entita>` | `bronze_cestujici`, `bronze_golemio_vehicle_positions` |
-| Silver | `silver_<entita>` | `silver_cestujici`, `silver_vehicle_passages` |
-| Karanténa | `quarantine_<tabulka bez prefixu>` | `quarantine_cestujici` |
-| Technické tabulky | `meta_<účel>` | `meta_run_log`, `meta_sources`, `meta_dq_results` |
+| Bronze | `bronze.<entita>` nebo `bronze.<zdroj>_<entita>` | `bronze.cestujici`, `bronze.golemio_vehicle_positions` |
+| Silver | `silver.<entita>` | `silver.cestujici`, `silver.vehicle_passages` |
+| Karanténa | `<vrstva>.quarantine_<tabulka>` | `silver.quarantine_cestujici`, `bronze.quarantine_cestujici` |
+| Technické tabulky | `meta.<účel>` | `meta.run_log`, `meta.sources`, `meta.dq_results` |
  
-- Data z interní databáze se jmenují podle zdrojové tabulky (`CESTUJICI` → `bronze_cestujici`).
+- Data z interní databáze se jmenují podle zdrojové tabulky (`CESTUJICI` → `bronze.cestujici`).
 - Data z externích zdrojů mají v názvu i zdroj (`golemio`, `pid`, `openmeteo`, `nager`, `csu`).
-- Povolené prefixy jsou jen `bronze_`, `silver_`, `quarantine_` a `meta_`. Testovací tabulky se do týmového lakehouse nezapisují.
-- Tabulky leží ve schématu `dbo`. Pokud tým používá schémata podle vrstev (`bronze`, `silver`), prefix v názvu tabulky zůstává.
+- Povolená schémata jsou jen `bronze`, `silver` a `meta`. Do schématu `dbo` se nezapisuje. Testovací tabulky se do týmového lakehouse nezapisují.
+- Název tabulky prefix vrstvy neopakuje: `bronze.cestujici`, ne `bronze.bronze_cestujici`.
+- **Karanténa** obsahuje řádky, které neprošly kontrolou při zápisu do vrstvy. Leží ve schématu této vrstvy vedle tabulky, kterou hlídá, s prefixem `quarantine_` (`silver.cestujici` → `silver.quarantine_cestujici`). Jiný prefix uvnitř vrstvy povolený není.
+- **Technické tabulky** (logy běhů, seznam zdrojů, výsledky DQ) nepatří žádné vrstvě, a proto mají vlastní schéma `meta`.
 ## Sloupce
  
 **Bronze** přebírá názvy sloupců ze zdroje, jen malými písmeny. Nic se nepřekládá ani nepřejmenovává.
@@ -54,7 +65,7 @@ Začínají podtržítkem, aby se nepletly s daty.
 | --- | --- | --- |
 | `_source` | Bronze | Odkud data přišla (název zdroje nebo souboru) |
 | `_ingested_at` | Bronze | Čas načtení v UTC |
-| `_run_id` | Bronze, Silver | ID běhu, odkazuje na `meta_run_log` |
+| `_run_id` | Bronze, Silver | ID běhu, odkazuje na `meta.run_log` |
 | `_valid_from`, `_valid_to`, `_is_current` | Silver | Historizace změn (SCD2) |
 | `_dq_issues` | Silver | Seznam porušených DQ pravidel, `null` = bez problému |
  
