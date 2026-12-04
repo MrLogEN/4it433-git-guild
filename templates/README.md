@@ -18,8 +18,35 @@ Další soubory pro týmové repozitáře (postup zapojení je v [hlavním READM
 | [`pull_request_template.md`](pull_request_template.md) | `.github/pull_request_template.md` | Šablona popisu PR s checklistem |
 | [`AGENTS.md`](AGENTS.md), [`CLAUDE.md`](CLAUDE.md) | kořen repozitáře | Pokyny pro AI asistenty podle pravidel guildy |
 | [`CODEOWNERS`](CODEOWNERS) | `.github/CODEOWNERS` | Code owneři, jejichž schválení vyžaduje ruleset pro `main` |
+| [`fabric/`](fabric/) | složka s Fabric položkami v repozitáři | Vzorový Bronze notebook a pipeline, viz [níže](#vzorový-bronze-notebook-a-pipeline) |
 
 Šablona pro `main` vyžaduje schválení od code ownera a schválení posledního pushnutí, které změnilo obsah PR, někým jiným než jeho autorem. Jedno schválení může splnit obě podmínky, pokud ho po posledním pushnutí udělí code owner, který tento push neprovedl.
+
+### Vzorový Bronze notebook a pipeline
+
+Jeden notebook pro všechny Bronze ingesty. Co a odkud načte, určují jen parametry z pipeline, kód se nemění. Ukazuje technické sloupce, zápis jen přidáním a zápis do `meta.run_log` při úspěchu i chybě.
+
+| Položka | Co dělá |
+| --- | --- |
+| [`nb_bronze_ingest`](fabric/nb_bronze_ingest.Notebook/notebook-content.py) | Python notebook bez Sparku. Načte zdroj podle `source_type`, převede názvy sloupců na `snake_case`, přidá `_source`, `_ingested_at`, `_run_id`, zapíše data do `bronze` a za každou cílovou tabulku řádek do `meta.run_log`. Když některá tabulka selže, skončí chybou. |
+| [`pl_bronze_ingest`](fabric/pl_bronze_ingest.DataPipeline/pipeline-content.json) | Pipeline s parametry pro všechny typy zdrojů. Spustí notebook a předá mu je spolu s `run_id` a `pipeline_run_id` (`@pipeline().RunId`). |
+
+Parametry podle typu zdroje:
+
+| `source_type` | Parametry | Cílová tabulka | Navíc |
+| --- | --- | --- | --- |
+| `sql` | `sql_server`, `sql_database`, `sql_schema`, `source_tables` (čárkami oddělené), volitelně `sql_where` | `bronze.<tabulka>` | `sql_where` slouží k načtení velké tabulky po částech |
+| `api` | `api_url`, `target_table`, volitelně `json_path` (cesta k seznamu záznamů v odpovědi, např. `hourly`) | `bronze.<source_code>_<target_table>` | surová odpověď ve `Files/`, sloupec `_observed_at` |
+| `file` | `file_url`, `file_members` (soubory ze ZIPu) nebo `target_table`, `csv_separator`, `csv_encoding` | `bronze.<source_code>_<soubor>` | surový soubor ve `Files/`, sloupec `_snapshot_date` |
+
+Společné parametry jsou `lakehouse` (název lakehouse) a `source_code` (kód zdroje, jde do názvu tabulky a do `_source`). Surové soubory se ukládají do `Files/<source_code>/<YYYY-MM-DD>/`.
+
+Použití:
+
+1. Zkopírujte obě složky do složky s Fabric položkami ve svém repozitáři, commitněte je do `dev` a ve Fabricu klikněte v Source control na **Update**.
+2. Pro každý zdroj vytvořte vlastní pipeline (nebo aktivitu) s jeho hodnotami parametrů. Notebook se nemění.
+3. Přihlášení jen přes token z `notebookutils`, žádné heslo ani klíč v parametrech nebo v kódu.
+4. Notebook řádky jen přidává (append-only), takže každé spuštění zapíše do Bronze další kopii. Pipeline proto spouštějte jen tak často, jak určují pravidla lektorů: Fabric SQL jednou, Azure SQL dvakrát, velké tabulky po částech přes `sql_where` a každou část jednou. Ze stejného důvodu má pipeline vypnuté opakování (`retry`).
 
 ### Formát zpráv commitů
 
