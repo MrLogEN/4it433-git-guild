@@ -12,10 +12,12 @@ jobs:
   secrets:
     name: Tajné klíče (gitleaks)
     runs-on: ubuntu-latest
+    if: ${{ !github.event.deleted }}   # smazání větve nemá co kontrolovat
     env:
       GITLEAKS_VERSION: 8.21.2
-      BASE: ${{ github.event.pull_request.base.sha }}
-      HEAD: ${{ github.event.pull_request.head.sha }}
+      # PR: base a head PR. Push do dev: stav větve před pushem a po něm.
+      BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+      HEAD: ${{ github.event.pull_request.head.sha || github.event.after }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -28,9 +30,21 @@ jobs:
 
       - name: Hledání tajných klíčů
         run: |
-          # U PR jen commity z PR, jinak celá historie
+          # PR: jen commity z PR. Push: jen nově pushnuté commity (before..after).
+          # Celá historie: nová větev (before = 000…), force push, po kterém starý
+          # commit v klonu chybí, a volání mimo PR a push.
           range=()
-          [ -n "$BASE" ] && range=("--log-opts=$BASE..$HEAD")
+          scope="celá historie"
+          if [[ -n "$BASE" && ! "$BASE" =~ ^0+$ ]]; then
+            if git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+              range=("--log-opts=$BASE..$HEAD")
+              scope="commity ${BASE:0:7}..${HEAD:0:7} (počet: $(git rev-list --count "$BASE..$HEAD"))"
+            else
+              echo "::warning title=Tajné klíče::Commit ${BASE:0:7} v historii není (force push?), kontroluje se celá historie."
+            fi
+          fi
+          export SCOPE="$scope"
+
           "$RUNNER_TEMP/gitleaks" git "${range[@]}" --redact --no-banner --exit-code 0 \
             --report-format json --report-path gitleaks.json
 
@@ -41,17 +55,18 @@ jobs:
               return str(v).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A").replace(":", "%3A").replace(",", "%2C")
 
           findings = json.load(open("gitleaks.json"))
-          rows = ["### Tajné klíče (gitleaks)", ""]
+          rows = ["### Tajné klíče (gitleaks)", "", f"Rozsah: {os.environ['SCOPE']}", ""]
           if not findings:
               rows.append("✅ Nic nenalezeno.")
           else:
-              rows += ["| Soubor | Řádek | Pravidlo | Commit |", "| --- | --- | --- | --- |"]
+              rows += ["| Soubor | Řádek | Pravidlo | Commit | Fingerprint pro `.gitleaksignore` |", "| --- | --- | --- | --- | --- |"]
               for f in findings:
                   sha = f["Commit"][:7]
                   msg = f"{f['Description']} ({f['RuleID']}) v commitu {sha}".replace("%", "%25").replace("\n", "%0A")
                   print(f"::error file={prop(f['File'])},line={f['StartLine']},title=Tajný klíč::{msg}")
                   file_cell = f["File"].replace("|", "\\|")
-                  rows.append(f"| `{file_cell}` | {f['StartLine']} | {f['RuleID']} | {sha} |")
+                  fp_cell = f["Fingerprint"].replace("|", "\\|")
+                  rows.append(f"| `{file_cell}` | {f['StartLine']} | {f['RuleID']} | {sha} | `{fp_cell}` |")
               rows += ["", "Klíč odstraňte a zneplatněte. V historii Gitu zůstává i po smazání ze souboru."]
 
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
@@ -64,6 +79,9 @@ jobs:
   lint:
     name: Lint (ruff)
     runs-on: ubuntu-latest
+    # Lint kontroluje celý strom a blokuje až v PR. Při pushi do dev by jen
+    # opakovaně hlásil totéž, co ukáže PR z dev do main.
+    if: github.event_name == 'pull_request'
     steps:
       - uses: actions/checkout@v6
 
@@ -165,3 +183,26 @@ jobs:
           if bad and enforce:
               sys.exit(f"Zpráv mimo konvenci: {bad}")
           EOF
+
+  source-branch:
+    name: Zdrojová větev PR do main
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main'
+    env:
+      HEAD_REF: ${{ github.event.pull_request.head.ref }}
+      HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+    steps:
+      - name: PR do main jen z dev
+        run: |
+          {
+            echo "### Zdrojová větev PR do main"
+            echo
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$HEAD_REF" = "dev" ] && [ "$HEAD_REPO" = "$GITHUB_REPOSITORY" ]; then
+            echo "✅ PR jde z \`dev\`." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          msg="Do main se změny dostávají jen PR z větve dev tohoto repozitáře, tento PR jde z ${HEAD_REPO}:${HEAD_REF}. Změny pošlete nejdřív do dev."
+          echo "::error title=Zdrojová větev::${msg//%/%25}"
+          echo "❌ $msg Viz [model větví](https://github.com/MrLogEN/4it433-git-guild/blob/main/standards/model_vetvi.md)." >> "$GITHUB_STEP_SUMMARY"
+          exit 1

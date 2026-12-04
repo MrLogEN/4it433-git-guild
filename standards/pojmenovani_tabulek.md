@@ -1,13 +1,13 @@
 # Konvence pojmenování
  
-Všechny názvy jsou **malými písmeny, bez diakritiky, slova oddělená podtržítkem** (`snake_case`). U položek říká prefix, o jakou věc jde, u tabulek to říká schéma. CI kontroluje prefixy položek, schémata tabulek a technické sloupce.
+Všechny názvy jsou **malými písmeny, bez diakritiky, slova oddělená podtržítkem** (`snake_case`). U položek říká prefix, o jakou věc jde, u tabulek to říká schéma. Automatickou kontrolu pojmenování v CI zatím nemáme (připravuje T8), dodržení konvence se zatím ověřuje při review PR.
  
 ## Položky ve Fabricu
  
 | Druh | Formát | Příklad |
 | --- | --- | --- |
 | Lakehouse | `lh_team_<číslo>` | `lh_team_12` |
-| Notebook | `nb_<vrstva>_<zdroj nebo tabulka>` | `nb_ingest_golemio`, `nb_bronze_sql4it433`, `nb_silver_cestujici` |
+| Notebook | `nb_<vrstva>_<zdroj nebo tabulka>` | `nb_ingest_openmeteo`, `nb_bronze_sql4it433`, `nb_silver_cestujici` |
 | Sdílený notebook s helpery | `nb_common` | `nb_common` |
 | Pipeline | `pl_<účel>` | `pl_denni_sber`, `pl_bronze_full_load` |
 | Copy job | `cj_<zdroj>` | `cj_sql4it433` |
@@ -28,13 +28,13 @@ Vrstvu tabulky určuje **schéma**, ne prefix v názvu. Lakehouse proto musí m�
 
 | Druh | Formát | Příklad |
 | --- | --- | --- |
-| Bronze | `bronze.<entita>` nebo `bronze.<zdroj>_<entita>` | `bronze.cestujici`, `bronze.golemio_vehicle_positions` |
-| Silver | `silver.<entita>` | `silver.cestujici`, `silver.vehicle_passages` |
+| Bronze | `bronze.<entita>` nebo `bronze.<zdroj>_<entita>` | `bronze.cestujici`, `bronze.pid_stops` |
+| Silver | `silver.<entita>` | `silver.cestujici`, `silver.prepravni_kontrola` |
 | Karanténa | `<vrstva>.quarantine_<tabulka>` | `silver.quarantine_cestujici`, `bronze.quarantine_cestujici` |
 | Technické tabulky | `meta.<účel>` | `meta.run_log`, `meta.sources`, `meta.dq_results` |
  
 - Data z interní databáze se jmenují podle zdrojové tabulky (`CESTUJICI` → `bronze.cestujici`).
-- Data z externích zdrojů mají v názvu i zdroj (`golemio`, `pid`, `openmeteo`, `nager`, `csu`).
+- Data z externích zdrojů mají v názvu i zdroj (`pid`, `openmeteo`, `nager`, `csu`).
 - Povolená schémata jsou jen `bronze`, `silver` a `meta`. Do schématu `dbo` se nezapisuje. Testovací tabulky se do týmového lakehouse nezapisují.
 - Název tabulky prefix vrstvy neopakuje: `bronze.cestujici`, ne `bronze.bronze_cestujici`.
 - **Karanténa** obsahuje řádky, které neprošly kontrolou při zápisu do vrstvy. Leží ve schématu této vrstvy vedle tabulky, kterou hlídá, s prefixem `quarantine_` (`silver.cestujici` → `silver.quarantine_cestujici`). Jiný prefix uvnitř vrstvy povolený není.

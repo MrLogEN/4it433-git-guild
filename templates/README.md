@@ -14,25 +14,30 @@ Další soubory pro týmové repozitáře (postup zapojení je v [hlavním READM
 
 | Soubor | Kam ho dát | K čemu |
 | --- | --- | --- |
-| [`pr_check.yaml`](pr_check.yaml) | `.github/workflows/pr_check.yaml` | Spouští kontroly guildy u každého PR |
+| [`pr_check.yaml`](pr_check.yaml) | `.github/workflows/pr_check.yaml` | Spouští kontroly guildy u každého PR a kontrolu tajných klíčů při pushi do `dev` |
 | [`pull_request_template.md`](pull_request_template.md) | `.github/pull_request_template.md` | Šablona popisu PR s checklistem |
 | [`AGENTS.md`](AGENTS.md), [`CLAUDE.md`](CLAUDE.md) | kořen repozitáře | Pokyny pro AI asistenty podle pravidel guildy |
+| [`CODEOWNERS`](CODEOWNERS) | `.github/CODEOWNERS` | Code owneři, jejichž schválení vyžaduje ruleset pro `main` |
 
 Šablona pro `main` vyžaduje schválení od code ownera a schválení posledního pushnutí, které změnilo obsah PR, někým jiným než jeho autorem. Jedno schválení může splnit obě podmínky, pokud ho po posledním pushnutí udělí code owner, který tento push neprovedl.
 
 ### Formát zpráv commitů
 
+Ruleset `commit-message-format.json` je **volitelný**. Pravidla pro text commit zpráv (*metadata restrictions*) nabízí GitHub jen organizacím s plánem Enterprise. Když import selže nebo pravidlo v nabídce chybí, ruleset vynechte, zprávy pak hlídá jen CI.
+
 Ruleset kontroluje jen **první řádek** zprávy, tělo pod ním je volné. Merge commity (`Merge …`) a revert commity (`Revert "…"`) pouští bez kontroly, stejně jako CI.
 
 ```regex
-^(?:Merge |Revert "|(ingest|bronze|silver|dq|gov|explore|sablony|ci|infra|docs|milnik)(\([a-z0-9_-]+\))?!?: \S.{0,70}(?:\n|$))
+^(?:Merge |Revert "|(ingest|bronze|silver|dq|gov|explore|sablony|ci|infra|docs|milnik)(\([a-z0-9_-]+\))?!?: (?:[^\s\p{Lu}.]|[^\s\p{Lu}].{0,66}[^.\n])(?:\n|$))
 ```
 
-Platné příklady: `docs: upřesnění pravidel`, `silver(model_1)!: změna schématu` a jakákoli z nich s tělem odděleným prázdným řádkem. Po `: ` musí popis začínat znakem jiným než bílý znak a může mít nejvýše 71 znaků. Pro první řádek platí stejný regulární výraz jako v [konvenci commit zpráv](../standards/commit.md#kontrola-v-ci).
+Platné příklady: `docs: upřesnění pravidel`, `silver(model_1)!: změna schématu` a jakákoli z nich s tělem odděleným prázdným řádkem. Po `: ` popis nesmí začínat velkým písmenem ani bílým znakem, nesmí končit tečkou a může mít nejvýše 68 znaků. Rulesety používají syntaxi RE2 bez lookaheadu, proto ruleset nehlídá přesně limit 72 znaků na celý první řádek (pustí popis do 68 znaků bez ohledu na délku oblasti a předmětu, takže první řádek může být i delší než 72). Přesnou délku a ostatní pravidla hlídá CI, viz [konvence commit zpráv](../standards/commit.md#kontrola-v-ci).
 
 ### Import do cílového repozitáře
 
-1. Před aktivací pravidel připrav větve `main` a `dev` a v obou nastav `.github/CODEOWNERS`. Pokud má být schválení od code ownera povinné pro každý PR, pokryj všechny soubory, například výchozím pravidlem `* @uzivatel`, kde má uvedený uživatel právo zápisu do repozitáře. Praktické je určit alespoň dva code ownery, aby mohl schválit i někdo jiný, když jeden z nich změny připravuje.
-2. V cílovém repozitáři otevři **Settings → Rules → Rulesets → New ruleset → Import a ruleset**. Nahraj každý JSON samostatně, zkontroluj cílové větve a pravidla ulož. Šablony mají nastavený stav **Active**, takže po uložení začnou platit.
+**Nejdřív ověřte, že váš repozitář rulesety umí.** Na bezplatném plánu GitHubu fungují rulesety jen ve veřejných repozitářích, soukromý repozitář potřebuje plán Pro (je ve studentském balíčku GitHub Education) nebo Team. Když import nejde, dejte vědět guildě: ochranu větví pak nahrazuje jen domluva v týmu a kontroly v CI, které merge samy nezablokují.
 
-Ruleset pro `main` kontroluje cílovou větev PR. Pokud má být `dev` jediným povoleným zdrojem PR do `main`, přidej samostatnou povinnou kontrolu zdrojové větve.
+1. Před aktivací pravidel připravte větve `main` a `dev` a v obou nastavte `.github/CODEOWNERS` podle šablony [`CODEOWNERS`](CODEOWNERS). Pokud má být schválení od code ownera povinné pro každý PR, pokryjte všechny soubory, například výchozím pravidlem `* @uzivatel`, kde má uvedený uživatel právo zápisu do repozitáře. Určete alespoň dva code ownery, jinak autor posledního pushe nemá, kdo by mu PR schválil.
+2. V cílovém repozitáři otevřete **Settings → Rules → Rulesets → New ruleset → Import a ruleset**. Nahrajte každý JSON samostatně, zkontrolujte cílové větve a pravidla uložte. Šablony mají nastavený stav **Active**, takže po uložení začnou platit.
+
+Ruleset pro `main` kontroluje cílovou větev PR. Že PR do `main` jde jen z `dev`, hlídá kontrola **Zdrojová větev PR do main** v [`pr_check.yaml`](pr_check.yaml). Merge zablokuje, až ji v rulesetu pro `main` nastavíte jako povinnou: **Require status checks to pass** → kontrola `guild / Zdrojová větev PR do main`. Stejně se dají jako povinné nastavit i ostatní kontroly guildy (`guild / Tajné klíče (gitleaks)`, `guild / Lint (ruff)`). Dokud povinné nejsou, červené CI merge nezablokuje. Přesný název kontroly opište z prvního PR ze záložky **Checks**. Kontroly z pushe do `dev` se jmenují `guild-push / …` a jako povinné se nenastavují.
