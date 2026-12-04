@@ -27,12 +27,13 @@ Závazná jsou jen pravidla ve složce `standards/` na větvi `main`. Než něco
 | Cesta | Obsah |
 | --- | --- |
 | `standards/` | závazná pravidla |
-| `templates/` | soubory, které si týmy kopírují: rulesety (`*.json`), volající workflow `pr_check.yaml`, šablona PR, `AGENTS.md` a `CLAUDE.md` pro agenty týmů. Tyto pokyny neplatí pro práci v tomto repozitáři. Při změně standardu je ale aktualizuj taky |
+| `templates/` | soubory, které si týmy kopírují: rulesety (`*.json`), volající workflow `pr_check.yaml`, šablona PR, šablona `CODEOWNERS`, `AGENTS.md` a `CLAUDE.md` pro agenty týmů. Tyto pokyny neplatí pro práci v tomto repozitáři. Při změně standardu je ale aktualizuj taky |
+| `dpp-silver-standard/` | návrh standardu Silver od guildy Silver, zatím není závazný |
 | `.github/workflows/pr_check.yaml` | reusable workflow (`on: workflow_call`) s kontrolami. Týmy ho volají přes `templates/pr_check.yaml` |
 
 ## Při úpravách v tomto repozitáři
 
 - Dokumentaci piš česky, stručně a konkrétně, ve stylu stávajících souborů ve `standards/`.
-- Změna pravidla musí být ve všech místech, která ho používají. Například regex commit zpráv je v `standards/commit.md`, `templates/README.md`, `templates/commit-message-format.json` a v `.github/workflows/pr_check.yaml`.
+- Změna pravidla musí být ve všech místech, která ho používají. Například pravidla commit zpráv jsou v `standards/commit.md`, `templates/README.md`, `templates/commit-message-format.json` (RE2, bez lookaheadu), v `.github/workflows/pr_check.yaml` a ve shrnutí v `templates/AGENTS.md`.
 - Reusable workflow volají týmové repozitáře přes `@main`. Změna v `.github/workflows/pr_check.yaml` se po merge do `main` projeví u všech týmů najednou. Nepřidávej povinné vstupy a nepřejmenovávej existující, rozbilo by to týmům CI.
 - Do `standards/` a do pokynů pro agenty piš jen pravidla, která guilda schválila. Když si nejsi jistý, jestli je pravidlo domluvené, zeptej se, místo abys ho vymýšlel.

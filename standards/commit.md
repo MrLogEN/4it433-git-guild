@@ -2,7 +2,7 @@
 
 Každý commit v repozitáři má zprávu ve tvaru **`oblast: popis`**. Oblast říká, které části datové platformy se změna týká, popis říká, co se změnilo. Z historie commitů je pak na první pohled vidět, co se dělo v ingestu, v Bronze nebo v Silver, a CI umí zprávy zkontrolovat.
 
-Konvence vychází z [Conventional Commits](https://www.conventionalcommits.org/cs/), ale je jednodušší a přizpůsobená našemu projektu: místo typu změny (`feat`, `fix`, …) uvádíme **oblast**, protože u datové platformy je důležitější *kde* se něco změnilo než *jaký druh* změny to byl. Druh změny vyjadřuje první slovo popisu.
+Konvence vychází z [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/), ale je jednodušší a přizpůsobená našemu projektu: místo typu změny (`feat`, `fix`, …) uvádíme **oblast**, protože u datové platformy je důležitější *kde* se něco změnilo než *jaký druh* změny to byl. Druh změny vyjadřuje první slovo popisu.
 
 ## Formát
 
@@ -15,7 +15,7 @@ tělo (volitelné)
 | Část | Povinná | Význam |
 | --- | --- | --- |
 | `oblast` | ano | Jedna z oblastí v tabulce níže, malými písmeny. |
-| `(předmět)` | ne | Konkrétní tabulka, zdroj nebo notebook, např. `(cestujici)`, `(golemio)`. Malými písmeny, bez diakritiky, bez mezer. |
+| `(předmět)` | ne | Konkrétní tabulka, zdroj nebo notebook, např. `(cestujici)`, `(openmeteo)`. Malými písmeny, bez diakritiky, bez mezer. |
 | `!` | ne | Změna, která rozbije navazující práci: změna schématu tabulky, přejmenování sloupce, změna rozhraní helperu. |
 | `popis` | ano | Co se změnilo. Pravidla viz níže. |
 | `tělo` | ne | Proč a jak. Odděluje se prázdným řádkem. Používá se hlavně u commitů z GitHubu nebo z lokálního Gitu. |
@@ -24,7 +24,7 @@ tělo (volitelné)
 
 | Oblast | Kdy ji použít | Příklady položek |
 | --- | --- | --- |
-| `ingest` | Načítání dat ze zdrojů: SQL databáze, API, otevřená data, CSV, průběžný sběr | Copy joby, pipeline, notebooky pro API |
+| `ingest` | Načítání dat ze zdrojů: SQL databáze, API, otevřená data, CSV | Copy joby, pipeline, notebooky pro API |
 | `bronze` | Ukládání surových dat do Bronze, technické sloupce, kontrola počtů | `nb_bronze_*` |
 | `silver` | Čištění, typy, deduplikace, číselníky, propojení, historizace (SCD2) | `nb_silver_*` |
 | `dq` | Pravidla kvality dat, karanténa, DQ report | DQ notebooky, pravidla |
@@ -34,6 +34,7 @@ tělo (volitelné)
 | `ci` | GitHub Actions a kontrolní skripty | `.github/workflows/`, `ci/` |
 | `infra` | Nastavení Fabricu: lakehouse, workspace, connections, prostředí | `lh_*`, nastavení workspace |
 | `docs` | Dokumentace, která nespadá do jiné oblasti | `README.md`, `docs/` |
+| `milnik` | Uzavření milníku: název PR z `dev` do `main`, který milník odevzdává | PR `milnik: odevzdání milníku 1` |
 
 Když se změna týká víc oblastí, rozdělte ji na víc commitů. Ve Fabricu jde v panelu Source control zaškrtnout jen některé položky, takže to obvykle není problém. Pokud rozdělit nejde, zvolte oblast, které se změna týká nejvíc.
 
@@ -60,12 +61,12 @@ Typické první slovo podle druhu změny:
 ### Dobře
 
 ```
-ingest(golemio): přidání denního stažení poloh vozidel
+ingest(openmeteo): přidání denního stažení počasí
 ingest: načtení všech tabulek ze SQL_4IT433 přes Copy job
 bronze: přidání sloupců _source, _ingested_at a _run_id
 bronze(podnet_cestujiciho): uložení sloupců TIME jako textu
 silver(cestujici): převod jmen psaných VELKÝMI na Velké první
-silver(prepravni_kontrola): sjednocení druhu dopravy na BUS/TRAM/METRO/TROLLEYBUS
+silver(prepravni_kontrola): sjednocení druhu dopravy na BUS/TRAM/METRO
 silver!: přejmenování person_id na person_sk v kontrolách
 dq: přidání příznaku pro události s časem v budoucnosti
 dq(refund): oprava detekce FAILED vratek po COMPLETED
@@ -112,10 +113,10 @@ Ve Fabricu se do pole pro commit zprávu píše obvykle jen první řádek. Těl
 
 1. Otevřete panel **Source control** ve workspace.
 2. Zaškrtněte jen položky, které patří k jedné oblasti.
-3. Napište zprávu podle této konvence.
+3. Napište zprávu podle této konvence. Pole nenechávejte prázdné, Fabric by vložil výchozí zprávu, která konvenci nesplní.
 4. Commit jde do větve `dev`.
 
-Commitujte po každém ucelém kroku, ne po každé drobné úpravě a ne až na konci milníku.
+Commitujte po každém uceleném kroku, ne po každé drobné úpravě a ne až na konci milníku.
 
 ## Pull Requesty a merge commity
 
@@ -124,12 +125,20 @@ Commitujte po každém ucelém kroku, ne po každé drobné úpravě a ne až na
 
 ## Kontrola v CI
 
-CI kontroluje první řádek každého commitu v PR tímto regulárním výrazem:
+CI kontroluje **název PR a první řádek každého commitu v PR**. Zpráva musí:
 
-```
-^(ingest|bronze|silver|dq|gov|explore|sablony|ci|infra|docs|milnik)(\([a-z0-9_-]+\))?!?: \S.{0,70}$
-```
+1. odpovídat formátu (regulární výraz):
 
-Tělo zprávy se nekontroluje. Přeskakuje commity začínající `Merge ` a `Revert "`. Stejný první řádek a stejné výjimky hlídá i ruleset [`commit-message-format.json`](../templates/commit-message-format.json), pokud ho tým naimportuje. Kontrola v CI zatím jen **varuje**, PR neblokuje. Na blokující ji přepneme, až si na konvenci zvykne většina týmů.
+   ```
+   ^(ingest|bronze|silver|dq|gov|explore|sablony|ci|infra|docs|milnik)(\([a-z0-9_-]+\))?!?: \S
+   ```
+
+2. mít celý první řádek nejvýš 72 znaků včetně oblasti,
+3. nekončit tečkou,
+4. mít popis začínající malým písmenem.
+
+Tělo zprávy se nekontroluje. Přeskakují se zprávy začínající `Merge ` a `Revert "`. Kontrola v CI zatím jen **varuje**, PR neblokuje. Blokující bude, až týmy na pokyn guildy změní v `pr_check.yaml` hodnotu `enforce-commit-messages` na `true`.
+
+Ruleset [`commit-message-format.json`](../templates/commit-message-format.json) je volitelný: pravidla pro text commit zpráv nabízí GitHub jen organizacím s plánem Enterprise, jinde ho naimportovat nejde a zprávy hlídá jen CI. Pokud ho tým naimportuje, odmítne commit už při pushi (i z Fabricu). Hlídá formát, velké písmeno a tečku na konci se stejnými výjimkami. Délku hlídá jen přibližně (popis nejvýš 68 znaků), protože regulární výrazy v rulesetech (syntaxe RE2) neumí lookahead. Přesnou délku hlídá CI.
 
 Když CI nahlásí chybu u commitu, který je už v `dev`, nepřepisujte historii. Další commity pište správně a v PR to uveďte do popisu.

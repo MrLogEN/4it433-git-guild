@@ -16,7 +16,7 @@ Závazná pravidla práce s Gitem a GitHubem určuje guilda Git, CI/CD a governa
 
 - **Commit zprávy** mají tvar `oblast(předmět)!: popis`. Oblasti: `ingest`, `bronze`, `silver`, `dq`, `gov`, `explore`, `sablony`, `ci`, `infra`, `docs`, `milnik`. Popis je česky s diakritikou, začíná malým písmenem a podstatným jménem děje (`přidání`, `oprava`, `úprava`), nemá tečku na konci. Celý první řádek má nejvýš 72 znaků. Jedna oblast na commit. `!` označuje změnu, která rozbije navazující práci (schéma tabulky, přejmenování sloupce).
 - **Názvy PR** mají stejný formát. PR vyplňuje šablonu `.github/pull_request_template.md` včetně checklistu.
-- **Větve:** `main` je schválený stav, `dev` pracovní a je napojený na workspace DEV ve Fabricu. Do `main` se nikdy necommituje přímo, jen přes PR z `dev`, který schvaluje jiný člen týmu než autor. Historii `main` a `dev` nikdy nepřepisuj (žádný force push).
+- **Větve:** `main` je schválený stav, `dev` pracovní a je napojený na workspace DEV ve Fabricu. Do `main` se nikdy necommituje přímo, jen přes PR z `dev`, který schvaluje jiný člen týmu než autor. Větší úpravy dokumentace a CI jdou přes krátkodobou větev `docs/<popis>` nebo `ci/<popis>` z `dev` a PR zpět do `dev`. Historii `main` a `dev` nikdy nepřepisuj (žádný force push).
 - **Fabric položky** se commitují z Fabricu přes panel Source control rovnou do `dev`, bez PR. Před commitem se ve Fabricu klikne na **Update**.
 - **Pojmenování:** vše `snake_case`, malými písmeny, bez diakritiky.
     - položky: `lh_team_<číslo>`, `nb_<vrstva>_<zdroj nebo tabulka>`, `pl_<účel>`, `cj_<zdroj>`, `env_<účel>`; vrstva je `ingest`, `bronze`, `silver`, `dq`, `gov` nebo `explore`
@@ -28,7 +28,7 @@ Závazná pravidla práce s Gitem a GitHubem určuje guilda Git, CI/CD a governa
 
 ## Kontroly v CI
 
-Každý PR do `main` a `dev` spouští kontroly guildy (`.github/workflows/pr_check.yaml`): tajné klíče (gitleaks), lint (ruff) a formát commit zpráv. Pokud kontrola selže, oprav příčinu dalším commitem. Kontrolu nevypínej, neobcházej a `.github/workflows/pr_check.yaml` neupravuj, spravuje ho guilda.
+Každý PR do `main` a `dev` spouští kontroly guildy (`.github/workflows/pr_check.yaml`): tajné klíče (gitleaks), lint (ruff), formát commit zpráv a u PR do `main` zdrojovou větev (jen z `dev`). Kontrola tajných klíčů běží i při každém pushi do `dev`. Pokud kontrola selže, oprav příčinu dalším commitem. Kontrolu nevypínej, neobcházej a `.github/workflows/pr_check.yaml` neupravuj, spravuje ho guilda.
 
 ## Když si nejsi jistý
 

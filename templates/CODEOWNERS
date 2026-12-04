@@ -1,9 +1,8 @@
-# Tým # – šablona, zatím bez aktivních vlastníků.
-# GitHub uživatelská jména členů a zástupce správce dosud nejsou známá.
-# Pravidla aktivuje správce po přijetí pozvánek členy týmu.
+# Šablona CODEOWNERS pro týmový repozitář. Uložte ji jako .github/CODEOWNERS ve větvích main i dev.
+# Zástupné účty nahraďte GitHub jmény členů týmu a u řádků s pravidly odstraňte úvodní "# ".
 # Každé pravidlo musí mít nejméně dva vlastníky s právem zápisu.
 # Obecné pravidlo patří první; platí poslední odpovídající řádek.
-# Nahraďte níže uvedené zástupné účty skutečnými a odstraňte úvodní #.
-*         @uzivaltel1  @uzivaltel2  @uzivaltel3
-/fabric/  @uzivaltel1  @uzivaltel2  @uzivaltel3
-/.github/ @uzivaltel1  @uzivaltel2  @uzivaltel3
+# /fabric/ je složka, do které je připojený workspace; použijte skutečnou složku vašeho repozitáře.
+# *         @uzivatel1  @uzivatel2  @uzivatel3
+# /fabric/  @uzivatel1  @uzivatel2  @uzivatel3
+# /.github/ @uzivatel1  @uzivatel2  @uzivatel3
