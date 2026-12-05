@@ -1,0 +1,410 @@
+# Fabric notebook source
+
+# METADATA ********************
+
+# META {
+# META   "kernel_info": {
+# META     "name": "jupyter",
+# META     "jupyter_kernel_name": "python3.12"
+# META   }
+# META }
+
+# MARKDOWN ********************
+
+# # nb_bronze_ingest
+#
+# Univerzální Bronze notebook guildy Git, CI/CD a governance. Čistý Python bez Sparku.
+# Co a odkud načíst, určují jen parametry z pipeline `pl_bronze_ingest`, kód se nemění.
+#
+# | `source_type` | Zdroj | Výsledek |
+# | --- | --- | --- |
+# | `sql` | Fabric SQL, Azure SQL | `bronze.<tabulka>`, názvy ze zdroje malými písmeny |
+# | `api` | JSON API (Open-Meteo, Nager.Date) | `bronze.<kód zdroje>_<target_table>`, surová odpověď ve `Files/`, sloupec `_observed_at` |
+# | `file` | CSV nebo ZIP s CSV (GTFS, ČSÚ) | `bronze.<kód zdroje>_<soubor>`, surový soubor ve `Files/`, sloupec `_snapshot_date` |
+#
+# Pro každou cílovou tabulku:
+#
+# 1. Načte data ze zdroje beze změny hodnot. Časy se nepřevádí, `TIME` se ukládá jako text `HH:MM:SS`.
+# 2. Převede názvy sloupců na `snake_case` a přidá technické sloupce `_source`, `_ingested_at`, `_run_id`.
+# 3. Zapíše řádky do `bronze` jen přidáním (append-only): existující řádky se nikdy nemění ani nemažou.
+#    Nový sloupec ve zdroji se do tabulky přidá.
+# 4. Zapíše jeden řádek do `meta.run_log`, při úspěchu i při chybě.
+#
+# Když některá tabulka selže, notebook na konci skončí chybou, aby ji pipeline označila jako Failed.
+#
+# Každé spuštění řádky přidá. Fabric SQL se podle rozhodnutí lektorů načítá jen jednou, Azure SQL dvakrát
+# a velké tabulky po částech (parametr `sql_where`), každá část jen jednou.
+
+# CELL ********************
+
+import csv
+import io
+import json
+import re
+import struct
+import unicodedata
+import uuid
+import zipfile
+from datetime import datetime, time, timezone
+from decimal import Decimal
+
+import pyarrow as pa
+import requests
+from deltalake import write_deltalake
+
+# METADATA ********************
+
+# META {
+# META   "language": "python",
+# META   "language_group": "jupyter_python"
+# META }
+
+# PARAMETERS CELL ********************
+
+lakehouse = "lh_team_00"  # lakehouse týmu, do kterého se zapisuje
+source_type = "sql"  # sql | api | file
+source_code = "sql4it433"  # kód zdroje podle konvence pojmenování
+run_id = ""  # ID běhu z pipeline, prázdné = vygeneruje se nové
+pipeline_run_id = ""  # @pipeline().RunId, prázdné = ruční spuštění
+
+# source_type = "sql"
+sql_server = ""  # např. sqlsrv4it433.database.windows.net
+sql_database = ""  # např. sqdb4it433
+sql_schema = "dbo"  # schéma ve zdroji, u Azure SQL src
+source_tables = ""  # tabulky oddělené čárkou, např. CESTUJICI,REVIZOR
+sql_where = ""  # volitelně načtení po částech, např. CREATED_AT >= '2026-01-01' AND CREATED_AT < '2026-02-01'
+
+# source_type = "api"
+api_url = ""  # celé URL včetně parametrů
+json_path = ""  # kde jsou v odpovědi záznamy, klíče oddělené tečkou (např. hourly), prázdné = celá odpověď
+target_table = ""  # entita v názvu tabulky: bronze.<source_code>_<target_table>
+
+# source_type = "file"
+file_url = ""  # URL souboru CSV nebo ZIP
+file_members = ""  # u ZIP soubory k načtení oddělené čárkou, např. agency.txt,routes.txt,stops.txt
+csv_separator = ","
+csv_encoding = "utf-8-sig"
+
+# METADATA ********************
+
+# META {
+# META   "language": "python",
+# META   "language_group": "jupyter_python"
+# META }
+
+# CELL ********************
+
+NOTEBOOK = "nb_bronze_ingest"
+TARGET_SCHEMA = "bronze"
+
+run_id = run_id or str(uuid.uuid4())
+pipeline_run_id = pipeline_run_id or None
+ingested_at = datetime.now(timezone.utc)  # stejný čas pro všechny tabulky běhu
+run_date = ingested_at.date()
+
+# Zápis do lakehouse přes OneLake. Token se získá za běhu, v kódu žádný není.
+LAKEHOUSE_PATH = notebookutils.lakehouse.getWithProperties(lakehouse)["properties"]["abfsPath"]
+STORAGE = {"bearer_token": notebookutils.credentials.getToken("storage"), "use_fabric_endpoint": "true"}
+
+
+def split_list(value: str) -> list:
+    return [v.strip() for v in value.split(",") if v.strip()]
+
+
+print(f"run_id: {run_id}, zdroj: {source_code} ({source_type})")
+
+# METADATA ********************
+
+# META {
+# META   "language": "python",
+# META   "language_group": "jupyter_python"
+# META }
+
+# CELL ********************
+
+# ---------- Převody na tabulku ----------
+
+def normalize_name(name: str) -> str:
+    """Název sloupce nebo tabulky na snake_case bez diakritiky (countryCode -> country_code)."""
+    name = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", str(name))
+    name = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode()
+    return re.sub(r"[^0-9A-Za-z]+", "_", name).strip("_").lower() or "column"
+
+
+def safe_array(values: list) -> pa.Array:
+    """Pole s typem odvozeným z hodnot. Smíšené typy jako text, prázdný sloupec jako text (Delta neumí typ null)."""
+    try:
+        arr = pa.array(values)
+    except (pa.ArrowInvalid, pa.ArrowTypeError):
+        arr = pa.array([None if v is None else str(v) for v in values], pa.string())
+    return arr.cast(pa.string()) if pa.types.is_null(arr.type) else arr
+
+
+def flatten(record: dict, prefix: str = "") -> dict:
+    """Vnořené klíče se spojí podtržítkem, seznamy zůstanou jako JSON text."""
+    out = {}
+    for key, value in record.items():
+        name = f"{prefix}_{key}" if prefix else str(key)
+        if isinstance(value, dict):
+            out.update(flatten(value, name))
+        elif isinstance(value, list):
+            out[name] = json.dumps(value, ensure_ascii=False)
+        else:
+            out[name] = value
+    return out
+
+
+def records_to_table(records: list) -> pa.Table:
+    rows = [flatten(r) if isinstance(r, dict) else {"value": r} for r in records]
+    columns = list(dict.fromkeys(k for r in rows for k in r))  # všechny klíče ze všech řádků
+    return pa.table({c: safe_array([r.get(c) for r in rows]) for c in columns})
+
+
+def records_from_json(data, path: str) -> list:
+    for key in [p for p in path.split(".") if p]:
+        data = data[key]
+    if isinstance(data, dict) and data and all(isinstance(v, list) for v in data.values()):
+        keys = list(data)  # sloupcový tvar (např. Open-Meteo hourly) -> řádky
+        return [dict(zip(keys, values, strict=True)) for values in zip(*data.values(), strict=True)]
+    return [data] if isinstance(data, dict) else data
+
+
+def csv_to_table(content: bytes) -> pa.Table:
+    """CSV jako text, hodnoty beze změny (např. úvodní nuly v kódech zůstanou)."""
+    reader = csv.DictReader(io.StringIO(content.decode(csv_encoding)), delimiter=csv_separator)
+    return records_to_table([{k: (v if v != "" else None) for k, v in row.items()} for row in reader])
+
+# METADATA ********************
+
+# META {
+# META   "language": "python",
+# META   "language_group": "jupyter_python"
+# META }
+
+# CELL ********************
+
+# ---------- Čtení ze zdrojů ----------
+
+_cache = {}
+
+
+def cached(key: str, load):
+    """Výsledek nebo chyba se pamatuje, aby se zdroj nevolal pro každou tabulku znovu."""
+    if key not in _cache:
+        try:
+            _cache[key] = load()
+        except Exception as e:
+            _cache[key] = e
+    if isinstance(_cache[key], Exception):
+        raise _cache[key]
+    return _cache[key]
+
+
+def save_raw(content: bytes, filename: str) -> None:
+    """Surová data do Files/<kód zdroje>/<YYYY-MM-DD>/."""
+    folder = f"{LAKEHOUSE_PATH}/Files/{source_code}/{run_date.isoformat()}"
+    local = f"/tmp/{uuid.uuid4().hex}"
+    with open(local, "wb") as f:
+        f.write(content)
+    notebookutils.fs.mkdirs(folder)
+    notebookutils.fs.cp(f"file:{local}", f"{folder}/{ingested_at:%H%M%S}_{filename}")
+
+
+def sql_connection():
+    """Přihlášení tokenem přihlášeného uživatele nebo identity pipeline, žádné heslo v kódu."""
+    import pyodbc
+
+    token = notebookutils.credentials.getToken("https://database.windows.net/").encode("utf-16-le")
+    token_struct = struct.pack(f"<I{len(token)}s", len(token), token)
+    return pyodbc.connect(
+        f"Driver={{ODBC Driver 18 for SQL Server}};Server={sql_server},1433;Database={sql_database};"
+        "Encrypt=yes;TrustServerCertificate=no;",
+        attrs_before={1256: token_struct},  # 1256 = SQL_COPT_SS_ACCESS_TOKEN
+    )
+
+
+def sql_column(values: list, description: tuple) -> pa.Array:
+    py_type, precision, scale = description[1], description[4], description[5]
+    try:
+        if py_type is time:  # Delta nemá typ TIME
+            return pa.array([None if v is None else v.isoformat() for v in values], pa.string())
+        if py_type is datetime:  # čas beze změny, SQL endpoint neumí timestamp bez zóny
+            return pa.array(values, pa.timestamp("us", tz="UTC"))
+        if py_type is Decimal and precision and precision <= 38:
+            return pa.array(values, pa.decimal128(precision, scale or 0))
+    except (pa.ArrowInvalid, pa.ArrowTypeError, OverflowError):
+        pass
+    return safe_array(values)
+
+
+def read_sql(table: str) -> pa.Table:
+    if not (sql_server and sql_database):
+        raise ValueError("Chybí parametr sql_server nebo sql_database.")
+    conn = cached("sql", sql_connection)
+    query = f"SELECT * FROM [{sql_schema}].[{table}]"
+    if sql_where:
+        query += f" WHERE {sql_where}"
+    cursor = conn.cursor()
+    cursor.execute(query)
+    rows = cursor.fetchall()
+    columns = list(zip(*rows, strict=True)) if rows else [[] for _ in cursor.description]
+    return pa.table({d[0]: sql_column(list(c), d) for d, c in zip(cursor.description, columns, strict=True)})
+
+
+def download(url: str) -> tuple:
+    """Stáhne URL jednou za běh, uloží surová data do Files a vrátí (obsah, čas odpovědi)."""
+    response = requests.get(url, timeout=300)
+    observed_at = datetime.now(timezone.utc)
+    response.raise_for_status()
+    filename = url.split("?")[0].rstrip("/").split("/")[-1] or "odpoved"
+    save_raw(response.content, filename if "." in filename else f"{filename}.json")
+    return response.content, observed_at
+
+
+def read_api() -> tuple:
+    if not (api_url and target_table):
+        raise ValueError("Chybí parametr api_url nebo target_table.")
+    content, observed_at = cached(api_url, lambda: download(api_url))
+    return records_to_table(records_from_json(json.loads(content), json_path)), observed_at
+
+
+def read_file(member: str) -> pa.Table:
+    if not file_url:
+        raise ValueError("Chybí parametr file_url.")
+    content, _ = cached(file_url, lambda: download(file_url))
+    if zipfile.is_zipfile(io.BytesIO(content)):
+        with zipfile.ZipFile(io.BytesIO(content)) as archive:
+            return csv_to_table(archive.read(member))
+    return csv_to_table(content)
+
+# METADATA ********************
+
+# META {
+# META   "language": "python",
+# META   "language_group": "jupyter_python"
+# META }
+
+# CELL ********************
+
+# ---------- Zápis do Bronze a meta.run_log ----------
+
+RUN_LOG_SCHEMA = pa.schema([
+    ("run_id", pa.string()),
+    ("pipeline_run_id", pa.string()),
+    ("notebook", pa.string()),
+    ("source", pa.string()),
+    ("target_table", pa.string()),
+    ("status", pa.string()),
+    ("started_at", pa.timestamp("us", tz="UTC")),
+    ("finished_at", pa.timestamp("us", tz="UTC")),
+    ("rows_read", pa.int64()),
+    ("rows_written", pa.int64()),
+    ("rows_quarantined", pa.int64()),
+    ("error_message", pa.string()),
+])
+
+
+def add_technical_columns(tbl: pa.Table, source: str, extra: dict) -> pa.Table:
+    """Názvy sloupců na snake_case a technické sloupce. extra = _snapshot_date nebo _observed_at."""
+    names, seen = [], set()
+    for c in tbl.column_names:
+        name = normalize_name(c)
+        while name in seen:  # dva různé názvy ze zdroje by mohly dát stejný výsledek
+            name += "_"
+        seen.add(name)
+        names.append(name)
+    tbl = tbl.rename_columns(names)
+    n = tbl.num_rows
+    tbl = tbl.append_column("_source", pa.array([source] * n, pa.string()))
+    tbl = tbl.append_column("_ingested_at", pa.array([ingested_at] * n, pa.timestamp("us", tz="UTC")))
+    tbl = tbl.append_column("_run_id", pa.array([run_id] * n, pa.string()))
+    if "_snapshot_date" in extra:
+        tbl = tbl.append_column("_snapshot_date", pa.array([extra["_snapshot_date"]] * n, pa.date32()))
+    if "_observed_at" in extra:
+        tbl = tbl.append_column("_observed_at", pa.array([extra["_observed_at"]] * n, pa.timestamp("us", tz="UTC")))
+    return tbl
+
+
+def append(tbl: pa.Table, path: str) -> None:
+    """Jen přidání řádků. Existující řádky se nemění ani nemažou, nový sloupec ze zdroje se přidá."""
+    write_deltalake(f"{LAKEHOUSE_PATH}/Tables/{path}", tbl, mode="append", schema_mode="merge",
+                    storage_options=STORAGE)
+
+
+def load(source_object: str, target: str, read) -> str:
+    """Načte jednu cílovou tabulku a zapíše řádek do meta.run_log. read() vrací (tabulka, extra)."""
+    entry = {
+        "run_id": run_id,
+        "pipeline_run_id": pipeline_run_id,
+        "notebook": NOTEBOOK,
+        "source": source_code,
+        "target_table": f"{TARGET_SCHEMA}.{target}",
+        "started_at": datetime.now(timezone.utc),
+        "rows_read": 0,
+        "rows_written": 0,
+        "rows_quarantined": 0,
+    }
+    try:
+        tbl, extra = read()
+        entry["rows_read"] = tbl.num_rows
+        tbl = add_technical_columns(tbl, f"{source_code}.{source_object}", extra)
+        append(tbl, f"{TARGET_SCHEMA}/{target}")
+        entry["rows_written"] = tbl.num_rows
+        entry.update(status="SUCCESS", error_message=None)
+    except Exception as e:
+        # Do logu nepatří tokeny, hesla ani osobní údaje. Zpráva z ovladače databáze
+        # může obsahovat hodnoty z řádku, proto ji před zápisem zkontrolujte.
+        entry.update(status="FAILED", error_message=f"{type(e).__name__}: {e}"[:1000])
+    finally:
+        entry["finished_at"] = datetime.now(timezone.utc)
+        append(pa.Table.from_pylist([entry], schema=RUN_LOG_SCHEMA), "meta/run_log")
+    print(f"{entry['status']:7} | {entry['target_table']:35} | zapsáno: {entry['rows_written']}")
+    return entry["status"]
+
+# METADATA ********************
+
+# META {
+# META   "language": "python",
+# META   "language_group": "jupyter_python"
+# META }
+
+# CELL ********************
+
+# ---------- Běh ----------
+
+results = []
+
+if source_type == "sql":
+    for table in split_list(source_tables):
+        results.append(load(table, normalize_name(table), lambda t=table: (read_sql(t), {})))
+
+elif source_type == "api":
+    def read_api_with_time():
+        tbl, observed_at = read_api()
+        return tbl, {"_observed_at": observed_at}
+
+    results.append(load(target_table, f"{source_code}_{normalize_name(target_table)}", read_api_with_time))
+
+elif source_type == "file":
+    members = split_list(file_members) or split_list(target_table)
+    for member in members:
+        entity = normalize_name(member.rsplit(".", 1)[0])
+        results.append(load(member, f"{source_code}_{entity}",
+                            lambda m=member: (read_file(m), {"_snapshot_date": run_date})))
+
+else:
+    raise ValueError(f"Neznámý source_type '{source_type}', povolené jsou sql, api, file.")
+
+if not results:
+    raise ValueError("Nic k načtení: vyplňte source_tables, target_table nebo file_members.")
+
+failed = results.count("FAILED")
+if failed:
+    raise RuntimeError(f"Selhalo {failed} z {len(results)} tabulek, viz meta.run_log")
+
+# METADATA ********************
+
+# META {
+# META   "language": "python",
+# META   "language_group": "jupyter_python"
+# META }

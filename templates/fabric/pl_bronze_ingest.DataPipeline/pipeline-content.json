@@ -1,0 +1,205 @@
+{
+  "properties": {
+    "parameters": {
+      "lakehouse": {
+        "type": "string",
+        "defaultValue": "lh_team_00"
+      },
+      "source_type": {
+        "type": "string",
+        "defaultValue": "sql"
+      },
+      "source_code": {
+        "type": "string",
+        "defaultValue": "sql4it433"
+      },
+      "sql_server": {
+        "type": "string",
+        "defaultValue": ""
+      },
+      "sql_database": {
+        "type": "string",
+        "defaultValue": ""
+      },
+      "sql_schema": {
+        "type": "string",
+        "defaultValue": "dbo"
+      },
+      "source_tables": {
+        "type": "string",
+        "defaultValue": "CESTUJICI,REVIZOR,PREPRAVNI_KONTROLA,POHLEDAVKA,PLATBA,COLLECTION_VYMAHANI,CLAIM_REKLAMACE_POKUTY,REFUND,PODNET_CESTUJICIHO"
+      },
+      "sql_where": {
+        "type": "string",
+        "defaultValue": ""
+      },
+      "api_url": {
+        "type": "string",
+        "defaultValue": ""
+      },
+      "json_path": {
+        "type": "string",
+        "defaultValue": ""
+      },
+      "target_table": {
+        "type": "string",
+        "defaultValue": ""
+      },
+      "file_url": {
+        "type": "string",
+        "defaultValue": ""
+      },
+      "file_members": {
+        "type": "string",
+        "defaultValue": ""
+      },
+      "csv_separator": {
+        "type": "string",
+        "defaultValue": ","
+      },
+      "csv_encoding": {
+        "type": "string",
+        "defaultValue": "utf-8-sig"
+      }
+    },
+    "activities": [
+      {
+        "type": "TridentNotebook",
+        "typeProperties": {
+          "notebookId": "7d5627d3-7b42-475f-b4b0-ac807333b853",
+          "workspaceId": "00000000-0000-0000-0000-000000000000",
+          "parameters": {
+            "lakehouse": {
+              "value": {
+                "value": "@pipeline().parameters.lakehouse",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "source_type": {
+              "value": {
+                "value": "@pipeline().parameters.source_type",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "source_code": {
+              "value": {
+                "value": "@pipeline().parameters.source_code",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "sql_server": {
+              "value": {
+                "value": "@pipeline().parameters.sql_server",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "sql_database": {
+              "value": {
+                "value": "@pipeline().parameters.sql_database",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "sql_schema": {
+              "value": {
+                "value": "@pipeline().parameters.sql_schema",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "source_tables": {
+              "value": {
+                "value": "@pipeline().parameters.source_tables",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "sql_where": {
+              "value": {
+                "value": "@pipeline().parameters.sql_where",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "api_url": {
+              "value": {
+                "value": "@pipeline().parameters.api_url",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "json_path": {
+              "value": {
+                "value": "@pipeline().parameters.json_path",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "target_table": {
+              "value": {
+                "value": "@pipeline().parameters.target_table",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "file_url": {
+              "value": {
+                "value": "@pipeline().parameters.file_url",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "file_members": {
+              "value": {
+                "value": "@pipeline().parameters.file_members",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "csv_separator": {
+              "value": {
+                "value": "@pipeline().parameters.csv_separator",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "csv_encoding": {
+              "value": {
+                "value": "@pipeline().parameters.csv_encoding",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "run_id": {
+              "value": {
+                "value": "@pipeline().RunId",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "pipeline_run_id": {
+              "value": {
+                "value": "@pipeline().RunId",
+                "type": "Expression"
+              },
+              "type": "string"
+            }
+          }
+        },
+        "policy": {
+          "timeout": "0.01:00:00",
+          "retry": 0,
+          "retryIntervalInSeconds": 300,
+          "secureInput": false,
+          "secureOutput": false
+        },
+        "name": "nb_bronze_ingest",
+        "dependsOn": []
+      }
+    ]
+  }
+}
