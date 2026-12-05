@@ -7,8 +7,7 @@ Rulesety odpovídají [modelu větví](../standards/model_vetvi.md): commity z F
 | Šablona | Co vynucuje |
 | --- | --- |
 | [`main-protection.json`](main-protection.json) | Blokuje force push do `main` a smazání větve, vyžaduje schválený PR pro změny, povoluje jen slučování přes merge commit a vyžaduje úspěšné kontroly guildy (kontrola `guild / Výsledek`). |
-| [`dev-protection.json`](dev-protection.json) | Blokuje force push do `dev` a smazání větve. PR nevyžaduje, aby šlo commitovat z Fabricu přes Source control. |
-| [`commit-message-format.json`](commit-message-format.json) | Kontroluje první řádek zpráv commitů na všech větvích. Vyžaduje, aby cílový repozitář podporoval **Restrict commit metadata**. |
+| [`dev-protection.json`](dev-protection.json) | Blokuje smazání větve `dev`. Force push povoluje, aby šlo [opravit zprávu commitu](../standards/model_vetvi.md#oprava-zprávy-commitu-v-dev). PR nevyžaduje, aby šlo commitovat z Fabricu přes Source control. |
 
 Další soubory pro týmové repozitáře (postup zapojení je v [hlavním README](../README.md#zapojení-kontrol-do-týmového-repozitáře)):
 
@@ -21,18 +20,6 @@ Další soubory pro týmové repozitáře (postup zapojení je v [hlavním READM
 
 Šablona pro `main` vyžaduje schválení od code ownera a schválení posledního pushnutí, které změnilo obsah PR, někým jiným než jeho autorem. Jedno schválení může splnit obě podmínky, pokud ho po posledním pushnutí udělí code owner, který tento push neprovedl.
 
-### Formát zpráv commitů
-
-Ruleset `commit-message-format.json` je **volitelný**. Pravidla pro text commit zpráv (*metadata restrictions*) nabízí GitHub jen organizacím s plánem Enterprise. Když import selže nebo pravidlo v nabídce chybí, ruleset vynechte, zprávy pak hlídá jen CI.
-
-Ruleset kontroluje jen **první řádek** zprávy, tělo pod ním je volné. Merge commity (`Merge …`) a revert commity (`Revert "…"`) pouští bez kontroly, stejně jako CI.
-
-```regex
-^(?:Merge |Revert "|(ingest|bronze|silver|dq|gov|explore|sablony|ci|infra|docs|milnik)(\([a-z0-9_-]+\))?!?: (?:[^\s\p{Lu}.]|[^\s\p{Lu}].{0,66}[^.\n])(?:\n|$))
-```
-
-Platné příklady: `docs: upřesnění pravidel`, `silver(model_1)!: změna schématu` a jakákoli z nich s tělem odděleným prázdným řádkem. Po `: ` popis nesmí začínat velkým písmenem ani bílým znakem, nesmí končit tečkou a může mít nejvýše 68 znaků. Rulesety používají syntaxi RE2 bez lookaheadu, proto ruleset nehlídá přesně limit 72 znaků na celý první řádek (pustí popis do 68 znaků bez ohledu na délku oblasti a předmětu, takže první řádek může být i delší než 72). Přesnou délku a ostatní pravidla hlídá CI, viz [konvence commit zpráv](../standards/commit.md#kontrola-v-ci).
-
 ### Import do cílového repozitáře
 
 **Nejdřív ověřte, že váš repozitář rulesety umí.** Na bezplatném plánu GitHubu fungují rulesety jen ve veřejných repozitářích, soukromý repozitář potřebuje plán Pro (je ve studentském balíčku GitHub Education) nebo Team. Když import nejde, dejte vědět guildě: ochranu větví pak nahrazuje jen domluva v týmu a kontroly v CI, které merge samy nezablokují.
@@ -42,6 +29,6 @@ Platné příklady: `docs: upřesnění pravidel`, `silver(model_1)!: změna sch
 
 ### Povinné kontroly v rulesetu pro `main`
 
-Ruleset pro `main` vyžaduje jedinou kontrolu `guild / Výsledek` z [`pr_check.yaml`](pr_check.yaml). Ta selže, když selhala kterákoli kontrola guildy: tajné klíče, lint, název PR (při `enforce-pr-title: true`, výchozí stav), zprávy commitů (jen při `enforce-commit-messages: true`) nebo zdrojová větev PR. PR do `main` pak nejde sloučit. Kontroly hlídají jen nový kód: gitleaks commity z PR, ruff soubory změněné v PR. Starý kód v nezměněných souborech merge nezablokuje.
+Ruleset pro `main` vyžaduje jedinou kontrolu `guild / Výsledek` z [`pr_check.yaml`](pr_check.yaml). Ta selže, když selhala kterákoli kontrola guildy: tajné klíče, lint, název PR (při `enforce-pr-title: true`, výchozí stav), zprávy commitů (při `enforce-commit-messages: true`, výchozí stav) nebo zdrojová větev PR. PR do `main` pak nejde sloučit. Kontroly hlídají jen nový kód: gitleaks commity z PR, ruff soubory změněné v PR. Starý kód v nezměněných souborech merge nezablokuje.
 
 **Ruleset pro `main` importujte až ve chvíli, kdy je `pr_check.yaml` v `dev` a kontroly v PR běží.** Jinak se kontrola `guild / Výsledek` nikdy neohlásí a žádný PR do `main` nepůjde sloučit. Job `guild` v `pr_check.yaml` nepřejmenovávejte, název kontroly by přestal sedět. Kontroly z pushe do `dev` se jmenují `guild-push / …` a ruleset je nevyžaduje.
