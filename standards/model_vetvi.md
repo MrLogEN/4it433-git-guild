@@ -5,7 +5,7 @@ Repozitář má dvě trvalé větve. **Do `main` se nikdy necommituje přímo, z
 | Větev | Účel | Kdo do ní píše |
 | --- | --- | --- |
 | `main` | Schválený stav, odevzdávané milníky | jen merge PR z `dev` |
-| `dev` | Pracovní stav, napojený na workspace DEV ve Fabricu | commity z Fabricu, menší úpravy dokumentace |
+| `dev` | Pracovní stav, napojený na workspace DEV ve Fabricu (složka `fabric/`) | commity z Fabricu, menší úpravy dokumentace |
 
 ## Jak se pracuje
 
@@ -18,9 +18,10 @@ Repozitář má dvě trvalé větve. **Do `main` se nikdy necommituje přímo, z
 
 - Před commitem ve Fabricu klikněte v Source control na **Update**, ať pracujete s aktuálním `dev`. Postup s rozpracovanými změnami je [níže](#update-ve-fabricu-když-mám-rozpracované-změny).
 - PR do `main` jde vždy z `dev`. Hlídá to kontrola **Zdrojová větev PR do main** v CI. Merge zablokuje, když má tým naimportovaný ruleset pro `main` ze [šablon](../templates/README.md).
+- Workspace DEV je k Gitu připojený do složky **`fabric/`** v kořeni repozitáře (*Workspace settings → Git integration*, pole *Git folder*: `fabric`). Na tuto složku počítá výchozí konfigurace ruffu v CI i šablona `CODEOWNERS`. Mimo `fabric/` je jen dokumentace a CI.
 - Na jedné položce ve Fabricu nepracují dva lidé současně. Kdo na čem pracuje, si řekněte předem.
 - Krátkodobé větve žijí nejvýš pár dní a po merge se mažou.
-- Historie `dev` a `main` se nepřepisuje (žádný `force push`).
+- Historie `main` se nikdy nepřepisuje. Historie `dev` se přepisuje jen při opravě zpráv commitů podle [postupu níže](#oprava-zprávy-commitu-v-dev), jinak žádný `force push`.
 
 ## Releasy
 
@@ -33,13 +34,35 @@ Odevzdaný milník se na `main` označí tagem a releasem na GitHubu: `milnik-1`
 
 ## Když CI najde tajný klíč
 
-Kontrola při pushi do `dev` únik **nezastaví, jen ho nahlásí**. Commit je v tu chvíli už na GitHubu a klíč zůstává v historii, i když ho ze souboru smažete. Historie `dev` se nepřepisuje.
+Kontrola při pushi do `dev` únik **nezastaví, jen ho nahlásí**. Commit je v tu chvíli už na GitHubu a klíč zůstává v historii, i když ho ze souboru smažete. Kvůli klíči se historie nepřepisuje: klíč už unikl a ochrání vás jen jeho zneplatnění.
 
 1. **Klíč hned zneplatněte** a vygenerujte nový (u služby, která ho vydala). Je to první krok, ne poslední.
 2. Nový klíč do repozitáře nedávejte. Uložte ho do Fabric connection a z kódu ho odstraňte dalším commitem.
 3. Do `.gitleaksignore` v kořeni repozitáře přidejte fingerprint nálezu (je v souhrnu kontroly ve sloupci *Fingerprint*) a nad něj komentář `#` s datem zneplatnění klíče. Jinak zůstane PR z `dev` do `main` červený.
 4. Změnu `.gitleaksignore` zkontroluje schvalovatel PR z `dev` do `main` (code owner). Do souboru nepatří nic, co nebylo zneplatněno.
 5. Dejte vědět týmu a guildě (issue v repozitáři guildy, bez hodnoty klíče).
+
+## Oprava zprávy commitu v `dev`
+
+CI kontroluje zprávy commitů při každém pushi do `dev` a v každém PR. Commit se zprávou mimo [konvenci](commit.md) zablokuje PR z `dev` do `main`, dokud ho neopravíte. Opravuje se jen zpráva, obsah commitů zůstává stejný. Opravují se jen commity, které ještě nejsou v `main`. Commity v `main` se nepřepisují a CI je už znovu nekontroluje.
+
+Opravu může udělat kdokoli z týmu, ruleset pro `dev` force push nebrání. Přepisovat `dev` jinak než podle tohoto postupu je ale zakázané. Opravujte hned, jak kontrola při pushi do `dev` zčervená. Dokud je chybný commit poslední, stačí jeden příkaz.
+
+1. **Domluvte se v týmu.** Všichni ve workspace commitnou rozpracované položky a do konce opravy nikdo necommituje.
+2. Stáhněte aktuální `dev`. `reset --hard` zahodí necommitnuté změny ve vašem lokálním klonu, uložte si je předem.
+   ```bash
+   git fetch origin
+   git switch dev
+   git reset --hard origin/dev
+   ```
+3. Opravte zprávu:
+   - **Chybný je poslední commit:** `git commit --amend -m "oblast: popis"`
+   - **Chybný je starší commit:** `git rebase -i --rebase-merges origin/main`. V editoru u chybných commitů přepište `pick` na `reword` a nic jiného neměňte (žádný `squash`, `drop`, `edit` ani přesouvání řádků). Po uložení Git postupně otevře zprávy k opravě. `--rebase-merges` zachová merge commity z PR do `dev`.
+4. Ověřte, že se změnily jen zprávy: `git diff origin/dev dev` nesmí nic vypsat.
+5. Pošlete opravu: `git push --force-with-lease origin dev`. Když mezitím někdo do `dev` pushnul, push se odmítne. Začněte pak znovu od kroku 2.
+6. Ve Fabricu otevřete **Source control** a dejte **Update all**. Workspace se srovná s opravenou větví.
+7. Ostatní členové s lokálním klonem si `dev` stáhnou znovu: `git fetch origin`, `git switch dev`, `git reset --hard origin/dev`.
+8. Otevřený PR z `dev` do `main` se aktualizuje sám a kontroly se spustí znovu. Oprava je nový push, PR proto musí znovu schválit někdo jiný než ten, kdo opravu pushnul.
 
 ## Update ve Fabricu, když mám rozpracované změny
 
