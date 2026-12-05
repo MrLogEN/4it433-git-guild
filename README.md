@@ -12,7 +12,7 @@ Platná jsou pouze pravidla, která jsou ve větvi `main` ve složce `standards/
 
 ## Zapojení kontrol do týmového repozitáře
 
-Kontroly běží v GitHub Actions při každém Pull Requestu do `main` a `dev`. Kontrola tajných klíčů běží navíc při každém pushi do `dev`, protože commity z Fabricu jdou do `dev` bez PR. Logika kontrol je jen v tomto repozitáři. Váš repozitář ji volá jedním krátkým souborem přes tag `v1`. Tag `v1` je posouvaný: když guilda opraví nebo vylepší kontroly tak, že nic nerozbije, přesune `v1` na novou verzi a váš repozitář ji použije od dalšího běhu bez úprav. Změnu, která by vám rozbila CI, vydá guilda pod novým tagem (`v2`) a oznámí ji, přejdete na ni úpravou `pr_check.yaml`. Změnu v tom, kdy se kontroly spouštějí, ale dostanete jen tak, že si `pr_check.yaml` zkopírujete znovu.
+Kontroly běží v GitHub Actions při každém Pull Requestu do `main` a `dev`. Kontrola tajných klíčů a zpráv commitů běží navíc při každém pushi do `dev`, protože commity z Fabricu jdou do `dev` bez PR. Logika kontrol je jen v tomto repozitáři. Váš repozitář ji volá jedním krátkým souborem přes tag `v1`. Tag `v1` je posouvaný: když guilda opraví nebo vylepší kontroly tak, že nic nerozbije, přesune `v1` na novou verzi a váš repozitář ji použije od dalšího běhu bez úprav. Změnu, která by vám rozbila CI, vydá guilda pod novým tagem (`v2`) a oznámí ji, přejdete na ni úpravou `pr_check.yaml`. Změnu v tom, kdy se kontroly spouštějí, ale dostanete jen tak, že si `pr_check.yaml` zkopírujete znovu.
 
 1. Zkopírujte soubor [`templates/pr_check.yaml`](templates/pr_check.yaml) do svého repozitáře **přesně do umístění `.github/workflows/pr_check.yaml`**. Neměňte v něm nic kromě nastavení popsaného níže.
 2. Commitněte ho do `dev` se zprávou `ci: zapojení kontrol guildy` a pošlete PR do `main`.
@@ -42,7 +42,7 @@ Když kontrola neprojde, PR dostane červený křížek. S rulesetem pro `main` 
 Nastavení v `pr_check.yaml`:
 
 - `enforce-pr-title` je v šabloně `true`: název PR mimo konvenci kontrolu shodí. Opravíte ho přejmenováním PR, kontroly se spustí znovu.
-- `enforce-commit-messages` je v šabloně `false`: zpráva mimo konvenci zatím jen vyvolá varování a kontrola projde. V začátcích dodržení konvence nevynucujeme. V budoucnu bude dodržování konvence povinné a hodnota se změní na `true`, takže kvůli zprávě mimo konvenci kontrola selže. Pište proto zprávy podle [konvence](standards/commit.md) už teď.
+- `enforce-commit-messages` je v šabloně `true`: zpráva commitu mimo [konvenci](standards/commit.md) kontrolu shodí a PR do `main` nepůjde sloučit. Kontrola běží i při pushi do `dev`, takže chybu uvidíte hned po commitu. Opravu popisuje [model větví](standards/model_vetvi.md#oprava-zprávy-commitu-v-dev).
 - Vlastní nastavení ruffu dáte do `ruff.toml` v kořeni repozitáře. Bez něj se použije výchozí konfigurace guildy.
 
 ## Navrhování změn

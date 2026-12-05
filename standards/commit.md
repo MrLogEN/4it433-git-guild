@@ -125,7 +125,7 @@ Commitujte po každém uceleném kroku, ne po každé drobné úpravě a ne až 
 
 ## Kontrola v CI
 
-CI kontroluje **název PR a první řádek každého commitu v PR**. Zpráva musí:
+CI kontroluje **název PR a první řádek každého commitu v PR** a při každém pushi do `dev` i **nově pushnuté commity**. Zpráva musí:
 
 1. odpovídat formátu (regulární výraz):
 
@@ -137,8 +137,6 @@ CI kontroluje **název PR a první řádek každého commitu v PR**. Zpráva mus
 3. nekončit tečkou,
 4. mít popis začínající malým písmenem.
 
-Tělo zprávy se nekontroluje. Přeskakují se zprávy začínající `Merge ` a `Revert "`. Chybný **název PR** PR zablokuje, opraví se přejmenováním PR (přepínač `enforce-pr-title`, v šabloně `true`). U **commitů** kontrola zatím jen **varuje**, protože commit, který už je v `dev`, se opravit nedá. Blokující bude, až týmy na pokyn guildy změní v `pr_check.yaml` hodnotu `enforce-commit-messages` na `true`.
+Tělo zprávy se nekontroluje. Přeskakují se zprávy začínající `Merge ` a `Revert "`. Chybný **název PR** PR zablokuje, opraví se přejmenováním PR. Chybná **zpráva commitu** PR do `main` zablokuje taky, opraví se podle postupu [Oprava zprávy commitu v `dev`](model_vetvi.md#oprava-zprávy-commitu-v-dev). V `pr_check.yaml` to řídí přepínače `enforce-pr-title` a `enforce-commit-messages`, v šabloně jsou oba `true`.
 
-Ruleset [`commit-message-format.json`](../templates/commit-message-format.json) je volitelný: pravidla pro text commit zpráv nabízí GitHub jen organizacím s plánem Enterprise, jinde ho naimportovat nejde a zprávy hlídá jen CI. Pokud ho tým naimportuje, odmítne commit už při pushi (i z Fabricu). Hlídá formát, velké písmeno a tečku na konci se stejnými výjimkami. Délku hlídá jen přibližně (popis nejvýš 68 znaků), protože regulární výrazy v rulesetech (syntaxe RE2) neumí lookahead. Přesnou délku hlídá CI.
-
-Když CI nahlásí chybu u commitu, který je už v `dev`, nepřepisujte historii. Další commity pište správně a v PR to uveďte do popisu.
+Kontrola při pushi do `dev` ukáže chybu hned po commitu. Opravte ji co nejdřív: dokud je chybný commit poslední, stačí `git commit --amend`, viz [postup](model_vetvi.md#oprava-zprávy-commitu-v-dev).
