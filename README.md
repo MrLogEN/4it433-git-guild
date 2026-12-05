@@ -12,22 +12,23 @@ Platná jsou pouze pravidla, která jsou ve větvi `main` ve složce `standards/
 
 ## Zapojení kontrol do týmového repozitáře
 
-Kontroly běží v GitHub Actions při každém Pull Requestu do `main` a `dev`. Kontrola tajných klíčů běží navíc při každém pushi do `dev`, protože commity z Fabricu jdou do `dev` bez PR. Logika kontrol je jen v tomto repozitáři. Váš repozitář ji volá jedním krátkým souborem, takže opravy kontrol dostanete automaticky. Změnu v tom, kdy se kontroly spouštějí, ale dostanete jen tak, že si `pr_check.yaml` zkopírujete znovu.
+Kontroly běží v GitHub Actions při každém Pull Requestu do `main` a `dev`. Kontrola tajných klíčů běží navíc při každém pushi do `dev`, protože commity z Fabricu jdou do `dev` bez PR. Logika kontrol je jen v tomto repozitáři. Váš repozitář ji volá jedním krátkým souborem přes tag `v1`. Tag `v1` je posouvaný: když guilda opraví nebo vylepší kontroly tak, že nic nerozbije, přesune `v1` na novou verzi a váš repozitář ji použije od dalšího běhu bez úprav. Změnu, která by vám rozbila CI, vydá guilda pod novým tagem (`v2`) a oznámí ji, přejdete na ni úpravou `pr_check.yaml`. Změnu v tom, kdy se kontroly spouštějí, ale dostanete jen tak, že si `pr_check.yaml` zkopírujete znovu.
 
 1. Zkopírujte soubor [`templates/pr_check.yaml`](templates/pr_check.yaml) do svého repozitáře **přesně do umístění `.github/workflows/pr_check.yaml`**. Neměňte v něm nic kromě nastavení popsaného níže.
 2. Commitněte ho do `dev` se zprávou `ci: zapojení kontrol guildy` a pošlete PR do `main`.
 3. V PR na záložce **Checks** ověřte, že se kontroly spustily.
 4. Zkopírujte [`templates/AGENTS.md`](templates/AGENTS.md) a [`templates/CLAUDE.md`](templates/CLAUDE.md) do kořene svého repozitáře. AI asistenti (Claude Code, Codex, Copilot, Cursor) z nich poznají pravidla guildy a budou je dodržovat. Pravidla specifická pro váš tým můžete do `AGENTS.md` dopsat.
-5. Doporučujeme naimportovat i rulesety pro ochranu větví a šablonu PR, viz [`templates/README.md`](templates/README.md).
+5. Doporučujeme naimportovat i rulesety pro ochranu větví a šablonu PR, viz [`templates/README.md`](templates/README.md). Ruleset pro `main` naimportujte **až po kroku 3**, kdy kontroly v PR běží. Vyžaduje je, takže bez nich by žádný PR do `main` nešel sloučit. Soukromý repozitář na bezplatném plánu GitHubu rulesety nepodporuje, potřebuje plán Pro (je ve studentském balíčku GitHub Education).
 
 Co se kontroluje:
 
 | Kontrola | Co hlídá |
 | --- | --- |
 | Tajné klíče (gitleaks) | Tokeny, hesla a klíče v kódu i v historii. V PR commity z PR, při pushi do `dev` nové commity |
-| Lint (ruff) | Chyby v Python kódu a v noteboocích (`notebook-content.py`) |
+| Lint (ruff) | Chyby v Python kódu a v noteboocích (`notebook-content.py`). Jen v souborech, které PR přidal nebo změnil, celý soubor |
 | Zprávy commitů | Název PR a zprávy commitů podle [konvence](standards/commit.md) |
 | Zdrojová větev PR do main | PR do `main` jde jen z `dev` podle [modelu větví](standards/model_vetvi.md) |
+| Výsledek | Souhrn všech kontrol v jedné tabulce. Selže, když selhala kterákoli kontrola výše. Tuto jedinou kontrolu vyžaduje ruleset pro `main` |
 
 Výsledky najdete na dvou místech:
 
@@ -36,10 +37,11 @@ Výsledky najdete na dvou místech:
 
 Kontrola tajných klíčů při pushi do `dev` únik jen nahlásí, klíč je v tu chvíli už v historii. Postup je v [modelu větví](standards/model_vetvi.md#když-ci-najde-tajný-klíč).
 
-Když kontrola neprojde, PR dostane červený křížek. Chyby opravte dalším commitem do stejné větve, kontroly se spustí znovu.
+Když kontrola neprojde, PR dostane červený křížek. S rulesetem pro `main` pak PR do `main` nejde sloučit, dokud kontroly neprojdou. Chyby opravte dalším commitem do stejné větve, kontroly se spustí znovu.
 
 Nastavení v `pr_check.yaml`:
 
+- `enforce-pr-title` je v šabloně `true`: název PR mimo konvenci kontrolu shodí. Opravíte ho přejmenováním PR, kontroly se spustí znovu.
 - `enforce-commit-messages` je v šabloně `false`: zpráva mimo konvenci zatím jen vyvolá varování a kontrola projde. V začátcích dodržení konvence nevynucujeme. V budoucnu bude dodržování konvence povinné a hodnota se změní na `true`, takže kvůli zprávě mimo konvenci kontrola selže. Pište proto zprávy podle [konvence](standards/commit.md) už teď.
 - Vlastní nastavení ruffu dáte do `ruff.toml` v kořeni repozitáře. Bez něj se použije výchozí konfigurace guildy.
 

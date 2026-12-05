@@ -21,12 +21,13 @@ concurrency:
 jobs:
   guild:
     if: github.event_name == 'pull_request'
-    uses: MrLogEN/4it433-git-guild/.github/workflows/pr_check.yaml@main
+    uses: MrLogEN/4it433-git-guild/.github/workflows/pr_check.yaml@v1
     with:
-      enforce-commit-messages: false   # zatím jen varuje, později bude true
+      enforce-pr-title: true           # chybný název PR blokuje, opraví se úpravou názvu
+      enforce-commit-messages: false   # zprávy commitů zatím jen varují, později bude true
 
   # Push do dev: jen tajné klíče. Vlastní jméno jobu, aby se výsledek
   # nepletl s kontrolami PR na stejném commitu (povinné kontroly v rulesetu).
   guild-push:
     if: github.event_name == 'push'
-    uses: MrLogEN/4it433-git-guild/.github/workflows/pr_check.yaml@main
+    uses: MrLogEN/4it433-git-guild/.github/workflows/pr_check.yaml@v1

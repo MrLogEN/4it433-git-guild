@@ -17,7 +17,7 @@ Repozitář má dvě trvalé větve. **Do `main` se nikdy necommituje přímo, z
 ## Pravidla
 
 - Před commitem ve Fabricu klikněte v Source control na **Update**, ať pracujete s aktuálním `dev`. Postup s rozpracovanými změnami je [níže](#update-ve-fabricu-když-mám-rozpracované-změny).
-- PR do `main` jde vždy z `dev`. Hlídá to kontrola **Zdrojová větev PR do main** v CI. Merge zablokuje, jen když ji tým nastaví v rulesetu pro `main` jako povinnou, viz [šablony](../templates/README.md).
+- PR do `main` jde vždy z `dev`. Hlídá to kontrola **Zdrojová větev PR do main** v CI. Merge zablokuje, když má tým naimportovaný ruleset pro `main` ze [šablon](../templates/README.md).
 - Na jedné položce ve Fabricu nepracují dva lidé současně. Kdo na čem pracuje, si řekněte předem.
 - Krátkodobé větve žijí nejvýš pár dní a po merge se mažou.
 - Historie `dev` a `main` se nepřepisuje (žádný `force push`).

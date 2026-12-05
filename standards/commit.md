@@ -137,7 +137,7 @@ CI kontroluje **název PR a první řádek každého commitu v PR**. Zpráva mus
 3. nekončit tečkou,
 4. mít popis začínající malým písmenem.
 
-Tělo zprávy se nekontroluje. Přeskakují se zprávy začínající `Merge ` a `Revert "`. Kontrola v CI zatím jen **varuje**, PR neblokuje. Blokující bude, až týmy na pokyn guildy změní v `pr_check.yaml` hodnotu `enforce-commit-messages` na `true`.
+Tělo zprávy se nekontroluje. Přeskakují se zprávy začínající `Merge ` a `Revert "`. Chybný **název PR** PR zablokuje, opraví se přejmenováním PR (přepínač `enforce-pr-title`, v šabloně `true`). U **commitů** kontrola zatím jen **varuje**, protože commit, který už je v `dev`, se opravit nedá. Blokující bude, až týmy na pokyn guildy změní v `pr_check.yaml` hodnotu `enforce-commit-messages` na `true`.
 
 Ruleset [`commit-message-format.json`](../templates/commit-message-format.json) je volitelný: pravidla pro text commit zpráv nabízí GitHub jen organizacím s plánem Enterprise, jinde ho naimportovat nejde a zprávy hlídá jen CI. Pokud ho tým naimportuje, odmítne commit už při pushi (i z Fabricu). Hlídá formát, velké písmeno a tečku na konci se stejnými výjimkami. Délku hlídá jen přibližně (popis nejvýš 68 znaků), protože regulární výrazy v rulesetech (syntaxe RE2) neumí lookahead. Přesnou délku hlídá CI.
 
