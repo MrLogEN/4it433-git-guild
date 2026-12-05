@@ -7,6 +7,14 @@ on:
         description: "true = zpráva commitu mimo konvenci PR zablokuje, false = jen varování"
         type: boolean
         default: false
+      enforce-pr-title:
+        description: "true = název PR mimo konvenci PR zablokuje, false = jen varování"
+        type: boolean
+        default: true
+    outputs:
+      failed-checks:
+        description: "Kontroly guildy, které neprošly, oddělené čárkou. Prázdné = všechny prošly."
+        value: ${{ jobs.result.outputs.failed }}
 
 jobs:
   secrets:
@@ -79,11 +87,17 @@ jobs:
   lint:
     name: Lint (ruff)
     runs-on: ubuntu-latest
-    # Lint kontroluje celý strom a blokuje až v PR. Při pushi do dev by jen
-    # opakovaně hlásil totéž, co ukáže PR z dev do main.
+    # Lint blokuje jen v PR a jen kvůli souborům, které PR změnil.
+    # Starý kód v nezměněných souborech PR nezablokuje.
     if: github.event_name == 'pull_request'
+    env:
+      RUFF_VERSION: 0.17.6
+      BASE: ${{ github.event.pull_request.base.sha }}
+      HEAD: ${{ github.event.pull_request.head.sha }}
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0   # diff proti společnému předkovi base a head
 
       - name: Výchozí konfigurace, pokud ji repozitář nemá
         run: |
@@ -105,20 +119,43 @@ jobs:
 
       - name: Ruff
         run: |
-          rc=0
-          pipx run ruff check --output-format=github . || rc=$?
-          {
-            echo "### Lint (ruff)"
-            echo
-            if [ "$rc" -eq 0 ]; then
-              echo "✅ Bez chyb."
-            else
-              echo '```'
-              pipx run ruff check --output-format=concise --exit-zero . | head -n 200
-              echo '```'
-            fi
-          } >> "$GITHUB_STEP_SUMMARY"
-          exit "$rc"
+          # Přidané, změněné a přejmenované .py soubory z PR (smazané ne).
+          mapfile -d '' files < <(git diff -z --name-only --diff-filter=ACMR "$BASE...$HEAD" -- '*.py')
+          echo '[]' > ruff.json
+          if [ "${#files[@]}" -gt 0 ]; then
+            # --force-exclude: i vyjmenované soubory respektují exclude z konfigurace
+            pipx run "ruff==$RUFF_VERSION" check --force-exclude --exit-zero \
+              --output-format=json --output-file=ruff.json -- "${files[@]}"
+          fi
+          export FILE_COUNT="${#files[@]}"
+
+          python3 - <<'EOF'
+          import json, os, sys
+
+          def prop(v):  # escapování hodnot ve workflow commands
+              return str(v).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A").replace(":", "%3A").replace(",", "%2C")
+
+          root = os.getcwd() + os.sep
+          errors = json.load(open("ruff.json"))
+          rows = ["### Lint (ruff)", "", f"Zkontrolované změněné soubory: {os.environ['FILE_COUNT']}", ""]
+          if not errors:
+              rows.append("✅ Bez chyb.")
+          else:
+              rows += ["| Soubor | Řádek | Pravidlo | Popis |", "| --- | --- | --- | --- |"]
+              for e in errors:
+                  path = e["filename"].removeprefix(root)
+                  row, code = e["location"]["row"], e["code"] or "syntax"
+                  msg = e["message"].replace("%", "%25").replace("\n", "%0A")
+                  print(f"::error file={prop(path)},line={row},col={e['location']['column']},title=Ruff {code}::{msg}")
+                  cells = [c.replace("|", "\\|").replace("\n", " ") for c in (path, code, e["message"])]
+                  rows.append(f"| `{cells[0]}` | {row} | {cells[1]} | {cells[2]} |")
+
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
+              out.write("\n".join(rows) + "\n")
+
+          if errors:
+              sys.exit(f"Chyb v lintu: {len(errors)}")
+          EOF
 
   commit-messages:
     name: Zprávy commitů (konvence)
@@ -128,7 +165,8 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       PR: ${{ github.event.pull_request.number }}
       PR_TITLE: ${{ github.event.pull_request.title }}
-      ENFORCE: ${{ inputs.enforce-commit-messages }}
+      ENFORCE_COMMITS: ${{ inputs.enforce-commit-messages }}
+      ENFORCE_TITLE: ${{ inputs.enforce-pr-title }}
     steps:
       - name: Kontrola zpráv commitů a názvu PR
         run: |
@@ -157,31 +195,32 @@ jobs:
                   return "popis začíná velkým písmenem"
               return None
 
-          items = [("název PR", os.environ["PR_TITLE"])]
+          # Název PR jde opravit kdykoli, commity v dev už ne. Proto má každý svůj přepínač.
+          title_enforced = os.environ["ENFORCE_TITLE"] == "true"
+          commits_enforced = os.environ["ENFORCE_COMMITS"] == "true"
+          items = [("název PR", os.environ["PR_TITLE"], title_enforced)]
           with open("commits.jsonl") as f:
-              items += [(c["sha"], c["msg"]) for c in map(json.loads, f)]
+              items += [(c["sha"], c["msg"], commits_enforced) for c in map(json.loads, f)]
 
-          enforce = os.environ["ENFORCE"] == "true"
-          level = "error" if enforce else "warning"
-          bad = 0
+          blocking = 0
           rows = ["### Zprávy commitů", "",
                   "Konvence: https://github.com/MrLogEN/4it433-git-guild/blob/main/standards/commit.md", "",
                   "| Commit | Zpráva | Výsledek |", "| --- | --- | --- |"]
 
-          for ref, msg in items:
+          for ref, msg, enforced in items:
               p = problem(msg)
               if p:
-                  bad += 1
-                  print(f"::{level}::{ref}: {p} – {msg}")
-              result = "přeskočeno" if msg.startswith(SKIP) else ("❌ " + p if p else "✅")
+                  blocking += enforced
+                  print(f"::{'error' if enforced else 'warning'}::{ref}: {p} – {msg}")
+              result = "přeskočeno" if msg.startswith(SKIP) else (("❌ " if enforced else "⚠️ ") + p if p else "✅")
               safe_msg = msg.replace("|", "\\|")
               rows.append(f"| {ref} | {safe_msg} | {result} |")
 
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
               f.write("\n".join(rows) + "\n")
 
-          if bad and enforce:
-              sys.exit(f"Zpráv mimo konvenci: {bad}")
+          if blocking:
+              sys.exit(f"Blokujících zpráv mimo konvenci: {blocking}")
           EOF
 
   source-branch:
@@ -206,3 +245,45 @@ jobs:
           echo "::error title=Zdrojová větev::${msg//%/%25}"
           echo "❌ $msg Viz [model větví](https://github.com/MrLogEN/4it433-git-guild/blob/main/standards/model_vetvi.md)." >> "$GITHUB_STEP_SUMMARY"
           exit 1
+
+  # Jediná kontrola, kterou vyžaduje ruleset pro main (guild / Výsledek).
+  # Nepřejmenovávej ji. Novou kontrolu přidej do needs a do názvů níže.
+  result:
+    name: Výsledek
+    runs-on: ubuntu-latest
+    needs: [secrets, lint, commit-messages, source-branch]
+    if: ${{ !cancelled() }}   # běží i po selhání jiné kontroly, přeskočená kontrola nevadí
+    outputs:
+      failed: ${{ steps.summary.outputs.failed }}
+    steps:
+      - name: Souhrn kontrol
+        id: summary
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'EOF'
+          import json, os, sys
+
+          names = {
+              "secrets": "Tajné klíče (gitleaks)",
+              "lint": "Lint (ruff)",
+              "commit-messages": "Zprávy commitů (konvence)",
+              "source-branch": "Zdrojová větev PR do main",
+          }
+          labels = {"success": "✅ prošla", "failure": "❌ selhala", "cancelled": "⚠️ zrušena", "skipped": "⏭️ netýká se"}
+
+          needs = json.loads(os.environ["NEEDS"])
+          failed = [names[job] for job, n in needs.items() if n["result"] in ("failure", "cancelled")]
+          rows = ["### Výsledek kontrol guildy", "", "| Kontrola | Výsledek |", "| --- | --- |"]
+          rows += [f"| {names[job]} | {labels.get(n['result'], n['result'])} |" for job, n in needs.items()]
+          rows += ["", f"❌ Neprošlo: {', '.join(failed)}. Podrobnosti jsou v souhrnu dané kontroly." if failed else "✅ Všechny kontroly prošly."]
+
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
+              out.write("\n".join(rows) + "\n")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write(f"failed={', '.join(failed)}\n")
+
+          if failed:
+              print(f"::error title=Výsledek::Neprošlo: {', '.join(failed)}")
+              sys.exit(1)
+          EOF
