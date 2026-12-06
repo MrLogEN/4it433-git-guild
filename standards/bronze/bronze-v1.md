@@ -93,7 +93,7 @@ Vše podle konvence gildy Git. Tabulka níže jen ukazuje, jak ji Bronze použí
 
 U Copy jobu se technické sloupce přidají jako **audit columns** v nastavení Copy jobu (`_ingested_at` = Data extraction time, `_run_id` = Copy job run ID, `_source` jako konstanta). Co Copy job neumí, doplní hned po načtení notebook (bez nového čtení zdroje).
 
-Ručně spuštěný běh se při selhání spustí znovu ručně. Neúspěšný běh se zapíše do `meta.run_log` se stavem `FAILED`. Pokud stihl něco zapsat, před opakováním se jeho řádky smažou podle `_run_id`, aby append nevytvořil duplicity.
+Neúspěšný ingest, včetně plánovaného běhu, se opakuje jen ručně; automatický retry je vypnutý. Selhání se zapíše do `meta.run_log` se stavem `FAILED`. Před opakováním se ze všech dotčených Bronze tabulek smažou řádky původního běhu podle `_run_id`, i z tabulek, jejichž zápis skončil úspěšně. Potom se zopakuje celý běh s novým `_run_id`. Původní záznamy v `meta.run_log` zůstanou. U souborů a API se použije datum nového běhu. Viz [ruční postup](../../templates/README.md#ruční-opakování-ingestu).
 
 **Údržba:** po velkém načtení (APP_EVENT, TICKET_SALE) se sloučí malé soubory (`DeltaTable(...).optimize.compact()` v Python notebooku). Jinak údržba není potřeba.
 
