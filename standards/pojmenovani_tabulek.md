@@ -7,13 +7,15 @@ Všechny názvy jsou **malými písmeny, bez diakritiky, slova oddělená podtr�
 | Druh | Formát | Příklad |
 | --- | --- | --- |
 | Lakehouse | `lh_team_<číslo>` | `lh_team_12` |
-| Notebook | `nb_<vrstva>_<zdroj nebo tabulka>` | `nb_ingest_openmeteo`, `nb_bronze_sql4it433`, `nb_silver_cestujici` |
+| Ingestový notebook pro Bronze | `nb_ingest_<zdroj>` | `nb_ingest_gtfs`, `nb_ingest_pid` |
+| Ostatní notebooky Bronze | `nb_bronze_<účel>` | `nb_bronze_run_log`, `nb_bronze_migrace` |
+| Notebook pro Silver, DQ nebo governance | `nb_<vrstva>_<zdroj nebo tabulka>` | `nb_silver_cestujici` |
 | Sdílený notebook s helpery | `nb_common` | `nb_common` |
 | Pipeline | `pl_<účel>` | `pl_denni_sber`, `pl_bronze_full_load` |
 | Copy job | `cj_<zdroj>` | `cj_sql4it433` |
 | Prostředí (Environment) | `env_<účel>` | `env_python` |
  
-Vrstva v názvu notebooku je jedna z: `ingest`, `bronze`, `silver`, `dq`, `gov`, `explore`.
+V obecném formátu je `<vrstva>` jedna z: `silver`, `dq`, `gov`. Ingestové notebooky `nb_ingest_*` slouží jen k načítání do Bronze. Vlastní formát průzkumných notebooků je níže.
 
 ### Průzkum dat
 
