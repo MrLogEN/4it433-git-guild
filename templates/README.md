@@ -31,6 +31,18 @@ Jeden notebook pro všechny Bronze ingesty. Co a odkud načte, určují jen para
 | [`nb_bronze_ingest`](fabric/nb_bronze_ingest.Notebook/notebook-content.py) | Python notebook bez Sparku. Načte zdroj podle `source_type`, převede názvy sloupců na `snake_case`, přidá `_source`, `_ingested_at`, `_run_id`, zapíše data do `bronze` a za každou cílovou tabulku řádek do `meta.run_log`. Když některá tabulka selže, skončí chybou. |
 | [`pl_bronze_ingest`](fabric/pl_bronze_ingest.DataPipeline/pipeline-content.json) | Pipeline s parametry pro všechny typy zdrojů. Spustí notebook a předá mu je spolu s `run_id` a `pipeline_run_id` (`@pipeline().RunId`). |
 
+**HTTP hlavičky pro API a soubory:** Volitelný parametr `http_headers` je JSON text pro `api_url` i `file_url`. Bez hlaviček stačí výchozí `{}`.
+
+```json
+{
+  "headers": {"Accept": "application/json"},
+  "key_vault_url": "https://<nazev>.vault.azure.net/",
+  "secrets": {"X-Api-Key": "nazev-tajemstvi"}
+}
+```
+
+Do `headers` patří jen veřejné hodnoty. `secrets` mapuje název hlavičky na název tajemství v Azure Key Vault. Notebook hodnotu načte přes `notebookutils.credentials.getSecret` pod identitou běhu, která musí mít přístup k tajemství. Pro tajné hlavičky zadejte přímo cílové HTTPS URL bez přesměrování.
+
 Parametry podle typu zdroje:
 
 | `source_type` | Parametry | Cílová tabulka | Navíc |
@@ -45,7 +57,7 @@ Použití:
 
 1. Zkopírujte obě složky do složky s Fabric položkami ve svém repozitáři, commitněte je do `dev` a ve Fabricu klikněte v Source control na **Update**.
 2. Pro každý zdroj vytvořte vlastní pipeline (nebo aktivitu) s jeho hodnotami parametrů. Notebook se nemění.
-3. Přihlášení jen přes token z `notebookutils`, žádné heslo ani klíč v parametrech nebo v kódu.
+3. SQL používá token z `notebookutils`. Tajné hodnoty pro API a soubory nastavte přes Key Vault.
 4. Notebook řádky jen přidává (append-only), takže každé spuštění zapíše do Bronze další kopii. Pipeline proto spouštějte jen tak často, jak určují pravidla lektorů: Fabric SQL jednou, Azure SQL dvakrát, velké tabulky po částech přes `sql_where` a každou část jednou. Ze stejného důvodu má pipeline vypnuté opakování (`retry`).
 
 ### Formát zpráv commitů

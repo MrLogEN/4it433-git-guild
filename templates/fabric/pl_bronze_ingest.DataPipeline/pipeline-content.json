@@ -13,6 +13,10 @@
         "type": "string",
         "defaultValue": "sql4it433"
       },
+      "http_headers": {
+        "type": "string",
+        "defaultValue": "{}"
+      },
       "sql_server": {
         "type": "string",
         "defaultValue": ""
@@ -86,6 +90,13 @@
             "source_code": {
               "value": {
                 "value": "@pipeline().parameters.source_code",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "http_headers": {
+              "value": {
+                "value": "@pipeline().parameters.http_headers",
                 "type": "Expression"
               },
               "type": "string"

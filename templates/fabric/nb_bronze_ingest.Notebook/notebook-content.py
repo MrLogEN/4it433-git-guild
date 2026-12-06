@@ -43,6 +43,7 @@ import json
 import re
 import struct
 import unicodedata
+import urllib.parse
 import uuid
 import zipfile
 from datetime import datetime, time, timezone
@@ -66,6 +67,7 @@ source_type = "sql"  # sql | api | file
 source_code = "sql4it433"  # kód zdroje podle konvence pojmenování
 run_id = ""  # ID běhu z pipeline, prázdné = vygeneruje se nové
 pipeline_run_id = ""  # @pipeline().RunId, prázdné = ruční spuštění
+http_headers = "{}"  # JSON konfigurace hlaviček pro API nebo soubor, bez tajných hodnot
 
 # source_type = "sql"
 sql_server = ""  # např. sqlsrv4it433.database.windows.net
@@ -237,6 +239,35 @@ def sql_column(values: list, description: tuple) -> pa.Array:
     return safe_array(values)
 
 
+def request_headers(url: str) -> tuple[dict[str, str], bool]:
+    config = json.loads(http_headers or "{}")
+    if not isinstance(config, dict) or config.keys() - {"headers", "key_vault_url", "secrets"}:
+        raise ValueError("http_headers musí být JSON objekt s klíči headers, key_vault_url nebo secrets.")
+    headers = config.get("headers", {})
+    secrets = config.get("secrets", {})
+    for values in (headers, secrets):
+        if not isinstance(values, dict) or not all(isinstance(value, str) for value in values.values()):
+            raise ValueError("headers a secrets musí mapovat názvy hlaviček na text.")
+    names = [name.lower() for name in [*headers, *secrets]]
+    if len(set(names)) != len(names):
+        raise ValueError("Názvy HTTP hlaviček se nesmějí opakovat ani s jinou velikostí písmen.")
+    if secrets:
+        vault_url = config.get("key_vault_url")
+        if not isinstance(vault_url, str) or urllib.parse.urlsplit(vault_url).scheme != "https":
+            raise ValueError("Pro tajné hlavičky je potřeba HTTPS adresa Key Vault v key_vault_url.")
+        if urllib.parse.urlsplit(url).scheme != "https":
+            raise ValueError("Tajné hlavičky lze posílat jen na HTTPS adresu.")
+        for name, secret in secrets.items():
+            headers[name] = notebookutils.credentials.getSecret(vault_url, secret)
+    for name, value in headers.items():
+        try:
+            requests.utils.check_header_validity((name, value))
+            value.encode("latin-1")
+        except (requests.exceptions.InvalidHeader, UnicodeEncodeError):
+            raise ValueError("Neplatný název nebo hodnota HTTP hlavičky.") from None
+    return headers, bool(secrets)
+
+
 def read_sql(table: str) -> pa.Table:
     if not (sql_server and sql_database):
         raise ValueError("Chybí parametr sql_server nebo sql_database.")
@@ -253,7 +284,10 @@ def read_sql(table: str) -> pa.Table:
 
 def download(url: str) -> tuple:
     """Stáhne URL jednou za běh, uloží surová data do Files a vrátí (obsah, čas odpovědi)."""
-    response = requests.get(url, timeout=300)
+    headers, has_secrets = request_headers(url)
+    response = requests.get(url, headers=headers, timeout=300, allow_redirects=not has_secrets)
+    if has_secrets and response.is_redirect:
+        raise ValueError("Pro stahování s tajnou hlavičkou použijte cílové URL bez přesměrování.")
     observed_at = datetime.now(timezone.utc)
     response.raise_for_status()
     filename = url.split("?")[0].rstrip("/").split("/")[-1] or "odpoved"
