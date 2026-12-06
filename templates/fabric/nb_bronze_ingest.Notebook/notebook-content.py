@@ -47,6 +47,9 @@ import uuid
 import zipfile
 from datetime import datetime, time, timezone
 from decimal import Decimal
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from urllib.parse import unquote, urlsplit
 
 import pyarrow as pa
 import requests
@@ -200,14 +203,28 @@ def cached(key: str, load):
     return _cache[key]
 
 
-def save_raw(content: bytes, filename: str) -> None:
-    """Surová data do Files/<kód zdroje>/<YYYY-MM-DD>/."""
-    folder = f"{LAKEHOUSE_PATH}/Files/{source_code}/{run_date.isoformat()}"
-    local = f"/tmp/{uuid.uuid4().hex}"
-    with open(local, "wb") as f:
-        f.write(content)
-    notebookutils.fs.mkdirs(folder)
-    notebookutils.fs.cp(f"file:{local}", f"{folder}/{ingested_at:%H%M%S}_{filename}")
+def save_raw(content: bytes, folder: str, path: str) -> bool:
+    """Publikuje až celý soubor a nepřepíše soubor uložený jiným během."""
+    fs = notebookutils.fs
+    fs.mkdirs(folder)
+    staged = f"{folder}/.raw-{uuid.uuid4().hex}.tmp"
+    with TemporaryDirectory() as temp_dir:
+        local = Path(temp_dir) / "raw"
+        local.write_bytes(content)
+        try:
+            if not fs.cp(local.as_uri(), staged):
+                raise OSError("Nepodařilo se nahrát raw soubor do OneLake.")
+            if fs.mv(staged, path, False, False):
+                return True
+        except Exception:
+            if not fs.exists(path):
+                raise
+        finally:
+            if fs.exists(staged):
+                fs.rm(staged)
+    if not fs.exists(path):
+        raise OSError("Nepodařilo se uložit raw soubor do cílové cesty.")
+    return False
 
 
 def sql_connection():
@@ -251,27 +268,53 @@ def read_sql(table: str) -> pa.Table:
     return pa.table({d[0]: sql_column(list(c), d) for d, c in zip(cursor.description, columns, strict=True)})
 
 
-def download(url: str) -> tuple:
+def download(url: str, folder: str, path: str) -> tuple[bytes, datetime] | None:
     """Stáhne URL jednou za běh, uloží surová data do Files a vrátí (obsah, čas odpovědi)."""
     response = requests.get(url, timeout=300)
     observed_at = datetime.now(timezone.utc)
     response.raise_for_status()
-    filename = url.split("?")[0].rstrip("/").split("/")[-1] or "odpoved"
-    save_raw(response.content, filename if "." in filename else f"{filename}.json")
-    return response.content, observed_at
+    if save_raw(response.content, folder, path):
+        return response.content, observed_at
+    return None
+
+
+def load_raw(url: str) -> tuple:
+    """Přečte dnešní raw soubor nebo stáhne a uloží původní obsah."""
+    filename = unquote(urlsplit(url).path.rstrip("/").rsplit("/", 1)[-1]) or "odpoved"
+    if filename in {".", ".."} or "/" in filename or "\\" in filename:
+        raise ValueError("URL neobsahuje platný název raw souboru.")
+    if source_type == "api" and "." not in filename:
+        filename += ".json"
+    folder = f"{LAKEHOUSE_PATH}/Files/raw/{source_code}/{run_date.isoformat()}"
+    path = f"{folder}/{filename}"
+    fs = notebookutils.fs
+    if not fs.exists(path):
+        downloaded = download(url, folder, path)
+        if downloaded is not None:
+            return downloaded
+
+    with TemporaryDirectory() as temp_dir:
+        local = Path(temp_dir) / "raw"
+        if not fs.cp(path, local.as_uri()):
+            raise OSError("Nepodařilo se načíst uložený raw soubor z OneLake.")
+        content = local.read_bytes()
+    file_info = next((info for info in fs.ls(folder) if info.name == filename), None)
+    modified_at = getattr(file_info, "modifyTime", None)
+    observed_at = datetime.fromtimestamp(modified_at / 1000, timezone.utc) if modified_at else None
+    return content, observed_at
 
 
 def read_api() -> tuple:
     if not (api_url and target_table):
         raise ValueError("Chybí parametr api_url nebo target_table.")
-    content, observed_at = cached(api_url, lambda: download(api_url))
+    content, observed_at = cached(api_url, lambda: load_raw(api_url))
     return records_to_table(records_from_json(json.loads(content), json_path)), observed_at
 
 
 def read_file(member: str) -> pa.Table:
     if not file_url:
         raise ValueError("Chybí parametr file_url.")
-    content, _ = cached(file_url, lambda: download(file_url))
+    content, _ = cached(file_url, lambda: load_raw(file_url))
     if zipfile.is_zipfile(io.BytesIO(content)):
         with zipfile.ZipFile(io.BytesIO(content)) as archive:
             return csv_to_table(archive.read(member))
