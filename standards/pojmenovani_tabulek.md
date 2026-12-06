@@ -64,7 +64,7 @@ Začínají podtržítkem, aby se nepletly s daty.
 | Sloupec | Vrstva | Význam |
 | --- | --- | --- |
 | `_source` | Bronze | Odkud data přišla (název zdroje nebo souboru) |
-| `_ingested_at` | Bronze | Čas načtení v UTC |
+| `_ingested_at` | Bronze, Silver | Čas načtení v UTC: v Bronze text ISO 8601, v Silver timestamp |
 | `_run_id` | Bronze, Silver | ID běhu, odkazuje na `meta.run_log` |
 | `_valid_from`, `_valid_to`, `_is_current` | Silver | Historizace změn (SCD2) |
 | `_dq_issues` | Silver | Seznam porušených DQ pravidel, `null` = bez problému |

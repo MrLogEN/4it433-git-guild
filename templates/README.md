@@ -26,6 +26,8 @@ Další soubory pro týmové repozitáře (postup zapojení je v [hlavním READM
 
 Jeden notebook pro všechny Bronze ingesty. Co a odkud načte, určují jen parametry z pipeline, kód se nemění. Ukazuje technické sloupce, zápis jen přidáním a zápis do `meta.run_log` při úspěchu i chybě.
 
+Notebook stejně jako Copy job zapisuje `_ingested_at` jako text ISO 8601 v UTC. Před dalším appendem do existující Bronze tabulky s typem `timestamp` je potřeba tento sloupec převést na text.
+
 | Položka | Co dělá |
 | --- | --- |
 | [`nb_bronze_ingest`](fabric/nb_bronze_ingest.Notebook/notebook-content.py) | Python notebook bez Sparku. Načte zdroj podle `source_type`, převede názvy sloupců na `snake_case`, přidá `_source`, `_ingested_at`, `_run_id`, zapíše data do `bronze` a za každou cílovou tabulku řádek do `meta.run_log`. Když některá tabulka selže, skončí chybou. |
