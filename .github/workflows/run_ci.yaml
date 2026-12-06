@@ -1,0 +1,12 @@
+name: Test Spuštění Guild CI
+
+on:
+  pull_request:
+    branches: [main, dev]
+
+jobs:
+  run-guild-ci:
+    uses: ./.github/workflows/pr_check.yaml
+    with:
+      enforce-commit-messages: true
+      enforce-pr-title: true
