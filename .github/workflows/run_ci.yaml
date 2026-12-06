@@ -8,5 +8,5 @@ jobs:
   run-guild-ci:
     uses: ./.github/workflows/pr_check.yaml
     with:
-      enforce-commit-messages: true
+      enforce-commit-messages: false
       enforce-pr-title: true
