@@ -19,7 +19,8 @@ Závazná pravidla práce s Gitem a GitHubem určuje guilda Git, CI/CD a governa
 - **Větve:** `main` je schválený stav, `dev` pracovní a je napojený na workspace DEV ve Fabricu. Do `main` se nikdy necommituje přímo, jen přes PR z `dev`, který schvaluje jiný člen týmu než autor. Větší úpravy dokumentace a CI jdou přes krátkodobou větev `docs/<popis>` nebo `ci/<popis>` z `dev` a PR zpět do `dev`. Historii `main` a `dev` nikdy nepřepisuj (žádný force push).
 - **Fabric položky** se commitují z Fabricu přes panel Source control rovnou do `dev`, bez PR. Před commitem se ve Fabricu klikne na **Update**.
 - **Pojmenování:** vše `snake_case`, malými písmeny, bez diakritiky.
-    - položky: `lh_team_<číslo>`, `nb_<vrstva>_<zdroj nebo tabulka>`, `pl_<účel>`, `cj_<zdroj>`, `env_<účel>`; vrstva je `ingest`, `bronze`, `silver`, `dq`, `gov` nebo `explore`
+    - položky: `lh_team_<číslo>`, `pl_<účel>`, `cj_<zdroj>`, `env_<účel>`; notebooky pro `silver`, `dq` a `gov` mají formát `nb_<vrstva>_<zdroj nebo tabulka>`
+    - notebooky pro ingest do Bronze: `nb_ingest_<zdroj>` (`nb_ingest_gtfs`); ostatní notebooky Bronze: `nb_bronze_<účel>` (`nb_bronze_run_log`, `nb_bronze_migrace`)
     - průzkum dat jen v `nb_explore_*`; ty se nespouštějí z pipeline ani podle plánu a automaticky spouštěné notebooky průzkumný kód neobsahují
     - tabulky: jen ve schématech `bronze`, `silver`, `meta`, bez prefixu vrstvy v názvu (`bronze.cestujici`); karanténa ve schématu své vrstvy s prefixem `quarantine_` (`silver.quarantine_cestujici`)
     - průzkumné notebooky se commitují s oblastí `explore`
