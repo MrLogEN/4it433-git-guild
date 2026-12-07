@@ -48,10 +48,12 @@ Parametry podle typu zdroje:
 | `source_type` | Parametry | Cílová tabulka | Navíc |
 | --- | --- | --- | --- |
 | `sql` | `sql_server`, `sql_database`, `sql_schema`, `source_tables` (čárkami oddělené), volitelně `sql_where` | `bronze.<tabulka>` | `sql_where` slouží k načtení velké tabulky po částech |
-| `api` | `api_url`, `target_table`, volitelně `json_path` (cesta k seznamu záznamů v odpovědi, např. `hourly`) | `bronze.<source_code>_<target_table>` | surová odpověď ve `Files/`, sloupec `_observed_at` |
-| `file` | `file_url`, `file_members` (soubory ze ZIPu) nebo `target_table`, `csv_separator`, `csv_encoding` | `bronze.<source_code>_<soubor>` | surový soubor ve `Files/`, sloupec `_snapshot_date` |
+| `api` | `api_url`, `target_table`, volitelně `json_path` (cesta k seznamu záznamů v odpovědi, např. `hourly`) | `bronze.<source_code>_<target_table>` | surová odpověď ve `Files/raw/`, sloupec `_observed_at` |
+| `file` | `file_url`, `file_members` (soubory ze ZIPu) nebo `target_table`, `csv_separator`, `csv_encoding` | `bronze.<source_code>_<soubor>` | surový soubor ve `Files/raw/`, sloupec `_snapshot_date` |
 
-Společné parametry jsou `lakehouse` (název lakehouse) a `source_code` (kód zdroje, jde do názvu tabulky a do `_source`). Surové soubory se ukládají do `Files/<source_code>/<YYYY-MM-DD>/`.
+Společné parametry jsou `lakehouse` (název lakehouse) a `source_code` (kód zdroje, jde do názvu tabulky a do `_source`). Surové soubory se ukládají do `Files/raw/<source_code>/<YYYY-MM-DD>/<původní_název>` podle data běhu v UTC. Pokud už soubor na této cestě existuje, notebook ho použije bez nového stahování. Pro API bez přípony se doplní `.json`.
+
+U znovu použité odpovědi API je `_observed_at` čas poslední změny raw souboru v OneLake, případně `null`, pokud není dostupný.
 
 Použití:
 
