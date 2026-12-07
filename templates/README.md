@@ -62,6 +62,14 @@ Použití:
 3. SQL používá token z `notebookutils`. Tajné hodnoty pro API a soubory nastavte přes Key Vault.
 4. Notebook řádky jen přidává (append-only), takže každé spuštění zapíše do Bronze další kopii. Pipeline proto spouštějte jen tak často, jak určují pravidla lektorů: Fabric SQL jednou, Azure SQL dvakrát, velké tabulky po částech přes `sql_where` a každou část jednou. Ze stejného důvodu má pipeline vypnuté opakování (`retry`).
 
+#### Ruční opakování ingestu
+
+Automatický retry zůstává vypnutý (`retry: 0`) i u plánovaných běhů.
+
+1. Po skončení neúspěšného běhu najděte jeho `_run_id` a všechny cílové tabulky podle parametrů běhu a `meta.run_log`. U Copy jobu použijte ID z historie běhů a doplňte `FAILED` do logu, pokud záznam chybí.
+2. Z každé dotčené Bronze tabulky smažte pouze řádky s `_run_id` původního běhu, včetně tabulek se stavem `SUCCESS`. V Python notebooku použijte `DeltaTable.delete` s podmínkou `_run_id = '<ID původního běhu>'`. Ověřte, že tento běh v cílových tabulkách nezanechal řádky. Záznamy v `meta.run_log` nemažte.
+3. Ručně spusťte celý ingest se stejnými parametry zdroje (včetně případného `sql_where`) a novým `_run_id`. Pro soubory a API se použije datum nového běhu v UTC, nikoli soubor z předchozího dne.
+
 ### Formát zpráv commitů
 
 Ruleset `commit-message-format.json` je **volitelný**. Pravidla pro text commit zpráv (*metadata restrictions*) nabízí GitHub jen organizacím s plánem Enterprise. Když import selže nebo pravidlo v nabídce chybí, ruleset vynechte, zprávy pak hlídá jen CI.
