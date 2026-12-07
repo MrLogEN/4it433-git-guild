@@ -1,289 +1,33 @@
-name: Guild CI
+name: PR Check
 
 on:
-  workflow_call:
-    inputs:
-      enforce-commit-messages:
-        description: "true = zpráva commitu mimo konvenci PR zablokuje, false = jen varování"
-        type: boolean
-        default: false
-      enforce-pr-title:
-        description: "true = název PR mimo konvenci PR zablokuje, false = jen varování"
-        type: boolean
-        default: true
-    outputs:
-      failed-checks:
-        description: "Kontroly guildy, které neprošly, oddělené čárkou. Prázdné = všechny prošly."
-        value: ${{ jobs.result.outputs.failed }}
+  pull_request:
+    branches: [main, dev]
+    # edited: po změně názvu PR nebo cílové větve se kontroly spustí znovu
+    types: [opened, synchronize, reopened, edited]
+  push:
+    branches: [dev]     # commity z Fabricu jdou rovnou do dev, kontrolují se tajné klíče
+
+permissions:
+  contents: read        # checkout kódu
+  pull-requests: read   # seznam commitů PR pro kontrolu zpráv
+
+concurrency:
+  # PR: nový běh zruší starší běh téhož PR. Push: každý push má vlastní skupinu,
+  # aby se žádný push nezrušil a jeho commity zůstaly zkontrolované.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  secrets:
-    name: Tajné klíče (gitleaks)
-    runs-on: ubuntu-latest
-    if: ${{ !github.event.deleted }}   # smazání větve nemá co kontrolovat
-    env:
-      GITLEAKS_VERSION: 8.21.2
-      # PR: base a head PR. Push do dev: stav větve před pushem a po něm.
-      BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-      HEAD: ${{ github.event.pull_request.head.sha || github.event.after }}
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          fetch-depth: 0
-
-      - name: Instalace gitleaks
-        run: |
-          curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" \
-            | tar -xz -C "$RUNNER_TEMP" gitleaks
-
-      - name: Hledání tajných klíčů
-        run: |
-          # PR: jen commity z PR. Push: jen nově pushnuté commity (before..after).
-          # Celá historie: nová větev (before = 000…), force push, po kterém starý
-          # commit v klonu chybí, a volání mimo PR a push.
-          range=()
-          scope="celá historie"
-          if [[ -n "$BASE" && ! "$BASE" =~ ^0+$ ]]; then
-            if git cat-file -e "$BASE^{commit}" 2>/dev/null; then
-              range=("--log-opts=$BASE..$HEAD")
-              scope="commity ${BASE:0:7}..${HEAD:0:7} (počet: $(git rev-list --count "$BASE..$HEAD"))"
-            else
-              echo "::warning title=Tajné klíče::Commit ${BASE:0:7} v historii není (force push?), kontroluje se celá historie."
-            fi
-          fi
-          export SCOPE="$scope"
-
-          "$RUNNER_TEMP/gitleaks" git "${range[@]}" --redact --no-banner --exit-code 0 \
-            --report-format json --report-path gitleaks.json
-
-          python3 - <<'EOF'
-          import json, os, sys
-
-          def prop(v):  # escapování hodnot ve workflow commands
-              return str(v).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A").replace(":", "%3A").replace(",", "%2C")
-
-          findings = json.load(open("gitleaks.json"))
-          rows = ["### Tajné klíče (gitleaks)", "", f"Rozsah: {os.environ['SCOPE']}", ""]
-          if not findings:
-              rows.append("✅ Nic nenalezeno.")
-          else:
-              rows += ["| Soubor | Řádek | Pravidlo | Commit | Fingerprint pro `.gitleaksignore` |", "| --- | --- | --- | --- | --- |"]
-              for f in findings:
-                  sha = f["Commit"][:7]
-                  msg = f"{f['Description']} ({f['RuleID']}) v commitu {sha}".replace("%", "%25").replace("\n", "%0A")
-                  print(f"::error file={prop(f['File'])},line={f['StartLine']},title=Tajný klíč::{msg}")
-                  file_cell = f["File"].replace("|", "\\|")
-                  fp_cell = f["Fingerprint"].replace("|", "\\|")
-                  rows.append(f"| `{file_cell}` | {f['StartLine']} | {f['RuleID']} | {sha} | `{fp_cell}` |")
-              rows += ["", "Klíč odstraňte a zneplatněte. V historii Gitu zůstává i po smazání ze souboru."]
-
-          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
-              out.write("\n".join(rows) + "\n")
-
-          if findings:
-              sys.exit(f"Nalezených tajných klíčů: {len(findings)}")
-          EOF
-
-  lint:
-    name: Lint (ruff)
-    runs-on: ubuntu-latest
-    # Lint blokuje jen v PR a jen kvůli souborům, které PR změnil.
-    # Starý kód v nezměněných souborech PR nezablokuje.
+  guild:
     if: github.event_name == 'pull_request'
-    env:
-      RUFF_VERSION: 0.17.6
-      BASE: ${{ github.event.pull_request.base.sha }}
-      HEAD: ${{ github.event.pull_request.head.sha }}
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          fetch-depth: 0   # diff proti společnému předkovi base a head
+    uses: MrLogEN/4it433-git-guild/.github/workflows/pr_check.yaml@v1
+    with:
+      enforce-pr-title: true           # chybný název PR blokuje, opraví se úpravou názvu
+      enforce-commit-messages: false   # zprávy commitů zatím jen varují, později bude true
 
-      - name: Výchozí konfigurace, pokud ji repozitář nemá
-        run: |
-          if [ ! -f ruff.toml ] && [ ! -f .ruff.toml ] && ! grep -qs '^\[tool.ruff' pyproject.toml; then
-            echo "Repozitář nemá vlastní konfiguraci ruffu, použije se výchozí konfigurace guildy."
-            cat > ruff.toml <<'EOF'
-          target-version = "py311"
-          line-length = 120
-          extend-exclude = [".venv"]
-          builtins = ["notebookutils", "mssparkutils", "display", "spark"]
-
-          [lint]
-          select = ["E4", "E7", "E9", "F", "B"]
-
-          [lint.per-file-ignores]
-          "fabric/**/notebook-content.py" = ["E402", "B018", "F811"]
-          EOF
-          fi
-
-      - name: Ruff
-        run: |
-          # Přidané, změněné a přejmenované .py soubory z PR (smazané ne).
-          mapfile -d '' files < <(git diff -z --name-only --diff-filter=ACMR "$BASE...$HEAD" -- '*.py')
-          echo '[]' > ruff.json
-          if [ "${#files[@]}" -gt 0 ]; then
-            # --force-exclude: i vyjmenované soubory respektují exclude z konfigurace
-            pipx run "ruff==$RUFF_VERSION" check --force-exclude --exit-zero \
-              --output-format=json --output-file=ruff.json -- "${files[@]}"
-          fi
-          export FILE_COUNT="${#files[@]}"
-
-          python3 - <<'EOF'
-          import json, os, sys
-
-          def prop(v):  # escapování hodnot ve workflow commands
-              return str(v).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A").replace(":", "%3A").replace(",", "%2C")
-
-          root = os.getcwd() + os.sep
-          errors = json.load(open("ruff.json"))
-          rows = ["### Lint (ruff)", "", f"Zkontrolované změněné soubory: {os.environ['FILE_COUNT']}", ""]
-          if not errors:
-              rows.append("✅ Bez chyb.")
-          else:
-              rows += ["| Soubor | Řádek | Pravidlo | Popis |", "| --- | --- | --- | --- |"]
-              for e in errors:
-                  path = e["filename"].removeprefix(root)
-                  row, code = e["location"]["row"], e["code"] or "syntax"
-                  msg = e["message"].replace("%", "%25").replace("\n", "%0A")
-                  print(f"::error file={prop(path)},line={row},col={e['location']['column']},title=Ruff {code}::{msg}")
-                  cells = [c.replace("|", "\\|").replace("\n", " ") for c in (path, code, e["message"])]
-                  rows.append(f"| `{cells[0]}` | {row} | {cells[1]} | {cells[2]} |")
-
-          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
-              out.write("\n".join(rows) + "\n")
-
-          if errors:
-              sys.exit(f"Chyb v lintu: {len(errors)}")
-          EOF
-
-  commit-messages:
-    name: Zprávy commitů (konvence)
-    runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request'
-    env:
-      GH_TOKEN: ${{ github.token }}
-      PR: ${{ github.event.pull_request.number }}
-      PR_TITLE: ${{ github.event.pull_request.title }}
-      ENFORCE_COMMITS: ${{ inputs.enforce-commit-messages }}
-      ENFORCE_TITLE: ${{ inputs.enforce-pr-title }}
-    steps:
-      - name: Kontrola zpráv commitů a názvu PR
-        run: |
-          gh api --paginate "repos/${{ github.repository }}/pulls/$PR/commits" \
-            --jq '.[] | {sha: .sha[0:7], msg: (.commit.message | split("\n")[0])}' > commits.jsonl
-
-          python3 - <<'EOF'
-          import json, os, re, sys
-
-          AREAS = "ingest|bronze|silver|dq|gov|explore|sablony|ci|infra|docs|milnik"
-          FORMAT = re.compile(rf"^({AREAS})(\([a-z0-9_-]+\))?!?: \S")
-          SKIP = ("Merge ", 'Revert "')
-          MAX_LEN = 72
-
-          def problem(line):
-              if line.startswith(SKIP):
-                  return None
-              if not FORMAT.match(line):
-                  return "neodpovídá formátu oblast(předmět)!: popis"
-              if len(line) > MAX_LEN:
-                  return f"příliš dlouhá ({len(line)} znaků, max {MAX_LEN})"
-              if line.endswith("."):
-                  return "tečka na konci"
-              popis = line.split(": ", 1)[1]
-              if popis[0].isupper():
-                  return "popis začíná velkým písmenem"
-              return None
-
-          # Název PR jde opravit kdykoli, commity v dev už ne. Proto má každý svůj přepínač.
-          title_enforced = os.environ["ENFORCE_TITLE"] == "true"
-          commits_enforced = os.environ["ENFORCE_COMMITS"] == "true"
-          items = [("název PR", os.environ["PR_TITLE"], title_enforced)]
-          with open("commits.jsonl") as f:
-              items += [(c["sha"], c["msg"], commits_enforced) for c in map(json.loads, f)]
-
-          blocking = 0
-          rows = ["### Zprávy commitů", "",
-                  "Konvence: https://github.com/MrLogEN/4it433-git-guild/blob/main/standards/commit.md", "",
-                  "| Commit | Zpráva | Výsledek |", "| --- | --- | --- |"]
-
-          for ref, msg, enforced in items:
-              p = problem(msg)
-              if p:
-                  blocking += enforced
-                  print(f"::{'error' if enforced else 'warning'}::{ref}: {p} – {msg}")
-              result = "přeskočeno" if msg.startswith(SKIP) else (("❌ " if enforced else "⚠️ ") + p if p else "✅")
-              safe_msg = msg.replace("|", "\\|")
-              rows.append(f"| {ref} | {safe_msg} | {result} |")
-
-          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
-              f.write("\n".join(rows) + "\n")
-
-          if blocking:
-              sys.exit(f"Blokujících zpráv mimo konvenci: {blocking}")
-          EOF
-
-  source-branch:
-    name: Zdrojová větev PR do main
-    runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main'
-    env:
-      HEAD_REF: ${{ github.event.pull_request.head.ref }}
-      HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
-    steps:
-      - name: PR do main jen z dev
-        run: |
-          {
-            echo "### Zdrojová větev PR do main"
-            echo
-          } >> "$GITHUB_STEP_SUMMARY"
-          if [ "$HEAD_REF" = "dev" ] && [ "$HEAD_REPO" = "$GITHUB_REPOSITORY" ]; then
-            echo "✅ PR jde z \`dev\`." >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          msg="Do main se změny dostávají jen PR z větve dev tohoto repozitáře, tento PR jde z ${HEAD_REPO}:${HEAD_REF}. Změny pošlete nejdřív do dev."
-          echo "::error title=Zdrojová větev::${msg//%/%25}"
-          echo "❌ $msg Viz [model větví](https://github.com/MrLogEN/4it433-git-guild/blob/main/standards/model_vetvi.md)." >> "$GITHUB_STEP_SUMMARY"
-          exit 1
-
-  # Jediná kontrola, kterou vyžaduje ruleset pro main (guild / Výsledek).
-  # Nepřejmenovávej ji. Novou kontrolu přidej do needs a do názvů níže.
-  result:
-    name: Výsledek
-    runs-on: ubuntu-latest
-    needs: [secrets, lint, commit-messages, source-branch]
-    if: ${{ !cancelled() }}   # běží i po selhání jiné kontroly, přeskočená kontrola nevadí
-    outputs:
-      failed: ${{ steps.summary.outputs.failed }}
-    steps:
-      - name: Souhrn kontrol
-        id: summary
-        env:
-          NEEDS: ${{ toJSON(needs) }}
-        run: |
-          python3 - <<'EOF'
-          import json, os, sys
-
-          names = {
-              "secrets": "Tajné klíče (gitleaks)",
-              "lint": "Lint (ruff)",
-              "commit-messages": "Zprávy commitů (konvence)",
-              "source-branch": "Zdrojová větev PR do main",
-          }
-          labels = {"success": "✅ prošla", "failure": "❌ selhala", "cancelled": "⚠️ zrušena", "skipped": "⏭️ netýká se"}
-
-          needs = json.loads(os.environ["NEEDS"])
-          failed = [names[job] for job, n in needs.items() if n["result"] in ("failure", "cancelled")]
-          rows = ["### Výsledek kontrol guildy", "", "| Kontrola | Výsledek |", "| --- | --- |"]
-          rows += [f"| {names[job]} | {labels.get(n['result'], n['result'])} |" for job, n in needs.items()]
-          rows += ["", f"❌ Neprošlo: {', '.join(failed)}. Podrobnosti jsou v souhrnu dané kontroly." if failed else "✅ Všechny kontroly prošly."]
-
-          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
-              out.write("\n".join(rows) + "\n")
-          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
-              out.write(f"failed={', '.join(failed)}\n")
-
-          if failed:
-              print(f"::error title=Výsledek::Neprošlo: {', '.join(failed)}")
-              sys.exit(1)
-          EOF
+  # Push do dev: jen tajné klíče. Vlastní jméno jobu, aby se výsledek
+  # nepletl s kontrolami PR na stejném commitu (povinné kontroly v rulesetu).
+  guild-push:
+    if: github.event_name == 'push'
+    uses: MrLogEN/4it433-git-guild/.github/workflows/pr_check.yaml@v1
