@@ -39,7 +39,8 @@ Vrstvu tabulky určuje **schéma**, ne prefix v názvu. Lakehouse proto musí m�
 - Data z externích zdrojů mají v názvu i zdroj (`pid`, `openmeteo`, `nager`, `csu`).
 - Povolená schémata jsou jen `bronze`, `silver` a `meta`. Do schématu `dbo` se nezapisuje. Testovací tabulky se do týmového lakehouse nezapisují.
 - Název tabulky prefix vrstvy neopakuje: `bronze.cestujici`, ne `bronze.bronze_cestujici`.
-- **Karanténa** obsahuje řádky, které neprošly kontrolou při zápisu do vrstvy. Leží ve schématu této vrstvy vedle tabulky, kterou hlídá, s prefixem `quarantine_` (`silver.cestujici` → `silver.quarantine_cestujici`). Jiný prefix uvnitř vrstvy povolený není.
+- **Karanténa** obsahuje řádky, které neprošly kontrolou při zápisu do vrstvy. Leží ve schématu této vrstvy vedle tabulky, kterou hlídá, s prefixem `quarantine_` (`silver.cestujici` → `silver.quarantine_cestujici`).
+- **Mapování a číselníky** mají výjimku pouze ve schématu `silver`: používají prefixy `map_` a `ref_` podle [standardu Silver](silver.md#pojmenování-doplněk). Jiné prefixy tohoto druhu se nepoužívají.
 - **Technické tabulky** (logy běhů, seznam zdrojů, výsledky DQ) nepatří žádné vrstvě, a proto mají vlastní schéma `meta`.
 ## Sloupce
  
