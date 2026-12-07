@@ -393,7 +393,7 @@ def add_technical_columns(tbl: pa.Table, source: str, extra: dict) -> pa.Table:
     tbl = tbl.rename_columns(names)
     n = tbl.num_rows
     tbl = tbl.append_column("_source", pa.array([source] * n, pa.string()))
-    tbl = tbl.append_column("_ingested_at", pa.array([ingested_at] * n, pa.timestamp("us", tz="UTC")))
+    tbl = tbl.append_column("_ingested_at", pa.array([ingested_at.isoformat()] * n, pa.string()))
     tbl = tbl.append_column("_run_id", pa.array([run_id] * n, pa.string()))
     if "_snapshot_date" in extra:
         tbl = tbl.append_column("_snapshot_date", pa.array([extra["_snapshot_date"]] * n, pa.date32()))
