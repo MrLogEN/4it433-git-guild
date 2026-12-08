@@ -11,6 +11,10 @@ on:
         description: "true = název PR mimo konvenci PR zablokuje, false = jen varování"
         type: boolean
         default: true
+      enforce-readme-sections:
+        description: "true = chybějící povinná sekce README PR zablokuje, false = jen varování"
+        type: boolean
+        default: false
     outputs:
       failed-checks:
         description: "Kontroly guildy, které neprošly, oddělené čárkou. Prázdné = všechny prošly."
@@ -246,12 +250,63 @@ jobs:
           echo "❌ $msg Viz [model větví](https://github.com/MrLogEN/4it433-git-guild/blob/main/standards/model_vetvi.md)." >> "$GITHUB_STEP_SUMMARY"
           exit 1
 
+  readme-sections:
+    name: Povinné sekce README
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+    env:
+      ENFORCE_README: ${{ inputs.enforce-readme-sections }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Kontrola nadpisů v README.md
+        run: |
+          python3 - <<'EOF'
+          import os, re, sys
+
+          # Seznam od T7 (issue #9, úkol 3). Kontroluje se jen přítomnost nadpisu
+          # druhé úrovně v přesném znění, ne obsah sekce ani pořadí.
+          REQUIRED = [
+              "Tým", "Architektura", "Zdroje dat", "Sběr dat a kapacita", "Tabulky",
+              "Kvalita dat", "Provoz", "Přístupy a osobní údaje", "Business otázky",
+              "Volby v rámci standardu", "Odchylky od standardu", "Předpoklady",
+              "Kontrola", "Použití AI", "Milníky",
+          ]
+          enforced = os.environ["ENFORCE_README"] == "true"
+          level = "error" if enforced else "warning"
+          rows = ["### Povinné sekce README", "",
+                  "Seznam sekcí: https://github.com/MrLogEN/4it433-git-guild/issues/9", ""]
+
+          if not os.path.isfile("README.md"):
+              missing = REQUIRED
+              print(f"::{level} title=README::V kořeni repozitáře chybí README.md.")
+              rows.append(("❌" if enforced else "⚠️") + " V kořeni repozitáře chybí `README.md`.")
+          else:
+              text = open("README.md", encoding="utf-8").read()
+              text = re.sub(r"^(```|~~~).*?^\1", "", text, flags=re.M | re.S)  # bez bloků kódu
+              found = {m.group(1).strip() for m in re.finditer(r"^##[ \t]+(.+?)[ \t#]*$", text, re.M)}
+              missing = [s for s in REQUIRED if s not in found]
+              rows += ["| Sekce | Výsledek |", "| --- | --- |"]
+              for s in REQUIRED:
+                  ok = s not in missing
+                  rows.append(f"| `## {s}` | {'✅' if ok else ('❌ chybí' if enforced else '⚠️ chybí')} |")
+              if missing:
+                  rows += ["", "Doplňte chybějící nadpisy přesně v tomto znění. Sekce bez obsahu může mít text „Zatím nevyplněno“."]
+                  print(f"::{level} file=README.md,title=README::Chybí sekce: {', '.join(missing)}")
+
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
+              out.write("\n".join(rows) + "\n")
+
+          if missing and enforced:
+              sys.exit(f"Chybějících povinných sekcí README: {len(missing)}")
+          EOF
+
   # Jediná kontrola, kterou vyžaduje ruleset pro main (guild / Výsledek).
   # Nepřejmenovávej ji. Novou kontrolu přidej do needs a do názvů níže.
   result:
     name: Výsledek
     runs-on: ubuntu-latest
-    needs: [secrets, lint, commit-messages, source-branch]
+    needs: [secrets, lint, commit-messages, source-branch, readme-sections]
     if: ${{ !cancelled() }}   # běží i po selhání jiné kontroly, přeskočená kontrola nevadí
     outputs:
       failed: ${{ steps.summary.outputs.failed }}
@@ -269,6 +324,7 @@ jobs:
               "lint": "Lint (ruff)",
               "commit-messages": "Zprávy commitů (konvence)",
               "source-branch": "Zdrojová větev PR do main",
+              "readme-sections": "Povinné sekce README",
           }
           labels = {"success": "✅ prošla", "failure": "❌ selhala", "cancelled": "⚠️ zrušena", "skipped": "⏭️ netýká se"}
 
