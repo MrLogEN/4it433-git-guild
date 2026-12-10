@@ -402,6 +402,28 @@ def add_technical_columns(tbl: pa.Table, source: str, extra: dict) -> pa.Table:
     return tbl
 
 
+def safe_error(e: BaseException) -> str:
+    """Text chyby pro meta.run_log: typ chyby, bezpečný kód a funkce, kde chyba vznikla.
+
+    Text výjimky se nezapisuje nikdy. Zpráva z HTTP klienta může obsahovat URL s tokenem,
+    zpráva z ovladače databáze nebo z převodu typů hodnotu z řádku, tedy i osobní údaj.
+    Detail chyby zjistíte opakovaným spuštěním buňky v notebooku, do logu nepatří.
+    """
+    parts = [type(e).__name__]
+    status = getattr(getattr(e, "response", None), "status_code", None)
+    if isinstance(status, int):
+        parts.append(f"http_status={status}")
+    sqlstate = e.args[0] if e.args else None  # pyodbc dává SQLSTATE jako první argument
+    if type(e).__module__ == "pyodbc" and isinstance(sqlstate, str) and re.fullmatch(r"[0-9A-Z]{5}", sqlstate):
+        parts.append(f"sqlstate={sqlstate}")
+    tb = e.__traceback__
+    while tb is not None and tb.tb_next is not None:
+        tb = tb.tb_next
+    if tb is not None:
+        parts.append(f"v {tb.tb_frame.f_code.co_name}")
+    return " ".join(parts)
+
+
 def append(tbl: pa.Table, path: str) -> None:
     """Jen přidání řádků. Existující řádky se nemění ani nemažou, nový sloupec ze zdroje se přidá."""
     write_deltalake(f"{LAKEHOUSE_PATH}/Tables/{path}", tbl, mode="append", schema_mode="merge",
@@ -429,9 +451,7 @@ def load(source_object: str, target: str, read) -> str:
         entry["rows_written"] = tbl.num_rows
         entry.update(status="SUCCESS", error_message=None)
     except Exception as e:
-        # Do logu nepatří tokeny, hesla ani osobní údaje. Zpráva z ovladače databáze
-        # může obsahovat hodnoty z řádku, proto ji před zápisem zkontrolujte.
-        entry.update(status="FAILED", error_message=f"{type(e).__name__}: {e}"[:1000])
+        entry.update(status="FAILED", error_message=safe_error(e))
     finally:
         entry["finished_at"] = datetime.now(timezone.utc)
         append(pa.Table.from_pylist([entry], schema=RUN_LOG_SCHEMA), "meta/run_log")
