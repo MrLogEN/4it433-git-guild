@@ -42,6 +42,7 @@ import io
 import json
 import re
 import struct
+import traceback
 import unicodedata
 import urllib.parse
 import uuid
@@ -407,7 +408,7 @@ def safe_error(e: BaseException) -> str:
 
     Text výjimky se nezapisuje nikdy. Zpráva z HTTP klienta může obsahovat URL s tokenem,
     zpráva z ovladače databáze nebo z převodu typů hodnotu z řádku, tedy i osobní údaj.
-    Detail chyby zjistíte opakovaným spuštěním buňky v notebooku, do logu nepatří.
+    Detail chyby vypisuje print_error() jen do výstupu notebooku.
     """
     parts = [type(e).__name__]
     status = getattr(getattr(e, "response", None), "status_code", None)
@@ -422,6 +423,17 @@ def safe_error(e: BaseException) -> str:
     if tb is not None:
         parts.append(f"v {tb.tb_frame.f_code.co_name}")
     return " ".join(parts)
+
+
+def print_error(e: BaseException, target: str) -> None:
+    """Vypíše celou chybu do výstupu notebooku, aby šla dohledat bez nového spuštění.
+
+    Výstup vidí jen členové workspace, do Gitu ani do meta.run_log se neukládá.
+    Parametry za otazníkem v URL se skrývají, protože v nich bývá token.
+    """
+    text = "".join(traceback.format_exception(type(e), e, e.__traceback__))
+    text = re.sub(r"(https?://[^\s?'\"<>]+)\?[^\s'\"<>]*", r"\1?<skryto>", text)
+    print(f"CHYBA při načítání {target}:\n{text}")
 
 
 def append(tbl: pa.Table, path: str) -> None:
@@ -452,6 +464,7 @@ def load(source_object: str, target: str, read) -> str:
         entry.update(status="SUCCESS", error_message=None)
     except Exception as e:
         entry.update(status="FAILED", error_message=safe_error(e))
+        print_error(e, entry["target_table"])
     finally:
         entry["finished_at"] = datetime.now(timezone.utc)
         append(pa.Table.from_pylist([entry], schema=RUN_LOG_SCHEMA), "meta/run_log")
