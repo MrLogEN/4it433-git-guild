@@ -12,9 +12,6 @@
   },
   "rules": [
     {
-      "type": "non_fast_forward"
-    },
-    {
       "type": "deletion"
     }
   ]
