@@ -30,7 +30,7 @@ Závazná pravidla práce s Gitem a GitHubem určuje guilda Git, CI/CD a governa
 
 ## Kontroly v CI
 
-Každý PR do `main` a `dev` spouští kontroly guildy (`.github/workflows/pr_check.yaml`): tajné klíče (gitleaks), lint (ruff), formát názvu PR a commit zpráv a u PR do `main` zdrojovou větev (jen z `dev`). Kontrola tajných klíčů běží i při každém pushi do `dev`. Pokud kontrola selže, oprav příčinu dalším commitem, chybný název PR oprav přejmenováním PR. Kontrolu nevypínej, neobcházej a `.github/workflows/pr_check.yaml` neupravuj, spravuje ho guilda.
+Každý PR do `main` a `dev` spouští kontroly guildy (`.github/workflows/pr_check.yaml`): tajné klíče (gitleaks), lint (ruff), formát názvu PR a commit zpráv standardy Fabricu (pojmenování položek a tabulek, Spark v noteboocích, data v repozitáři) a u PR do `main` zdrojovou větev (jen z `dev`). Kontrola tajných klíčů běží i při každém pushi do `dev`. Pokud kontrola selže, oprav příčinu dalším commitem, chybný název PR oprav přejmenováním PR. Kontrolu nevypínej, neobcházej a `.github/workflows/pr_check.yaml` neupravuj, spravuje ho guilda.
 
 ## Když si nejsi jistý
 

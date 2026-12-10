@@ -28,6 +28,7 @@ Co se kontroluje:
 | Lint (ruff) | Chyby v Python kódu a v noteboocích (`notebook-content.py`). Jen v souborech, které PR přidal nebo změnil, celý soubor |
 | Zprávy commitů | Název PR a zprávy commitů podle [konvence](standards/commit.md) |
 | Zdrojová větev PR do main | PR do `main` jde jen z `dev` podle [modelu větví](standards/model_vetvi.md) |
+| Standardy Fabricu | V souborech, které PR přidal nebo změnil: názvy položek Fabricu (`lh_`, `nb_`, `pl_`, `cj_`, `env_`) a tabulek (`bronze.`, `silver.`, `meta.`) podle [konvence](standards/pojmenovani_tabulek.md), Spark v noteboocích, `run_id` v parametrech notebooků `nb_ingest_*`, datové soubory (`*.parquet`, `*.csv`) v repozitáři. Zatím jen varuje |
 | Výsledek | Souhrn všech kontrol v jedné tabulce. Selže, když selhala kterákoli kontrola výše. Tuto jedinou kontrolu vyžaduje ruleset pro `main` |
 
 Výsledky najdete na dvou místech:
@@ -43,6 +44,7 @@ Nastavení v `pr_check.yaml`:
 
 - `enforce-pr-title` je v šabloně `true`: název PR mimo konvenci kontrolu shodí. Opravíte ho přejmenováním PR, kontroly se spustí znovu.
 - `enforce-commit-messages` je v šabloně `false`: zpráva mimo konvenci zatím jen vyvolá varování a kontrola projde. V začátcích dodržení konvence nevynucujeme. V budoucnu bude dodržování konvence povinné a hodnota se změní na `true`, takže kvůli zprávě mimo konvenci kontrola selže. Pište proto zprávy podle [konvence](standards/commit.md) už teď.
+- `enforce-fabric-standards` je výchozí `false`: porušení standardů Fabricu zatím jen vyvolá varování. Až se guilda dohodne, týmy přidají do `pr_check.yaml` řádek `enforce-fabric-standards: true`.
 - Vlastní nastavení ruffu dáte do `ruff.toml` v kořeni repozitáře. Bez něj se použije výchozí konfigurace guildy.
 
 ## Navrhování změn

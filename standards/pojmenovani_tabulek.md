@@ -1,6 +1,6 @@
 # Konvence pojmenování
  
-Všechny názvy jsou **malými písmeny, bez diakritiky, slova oddělená podtržítkem** (`snake_case`). U položek říká prefix, o jakou věc jde, u tabulek to říká schéma. Automatickou kontrolu pojmenování v CI zatím nemáme (připravuje T8), dodržení konvence se zatím ověřuje při review PR.
+Všechny názvy jsou **malými písmeny, bez diakritiky, slova oddělená podtržítkem** (`snake_case`). U položek říká prefix, o jakou věc jde, u tabulek to říká schéma. Pojmenování položek a tabulek v souborech změněných v PR hlídá kontrola CI Standardy Fabricu. Zatím jen varuje, dodržení konvence se proto ověřuje i při review PR.
  
 ## Položky ve Fabricu
  
