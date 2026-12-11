@@ -1,4 +1,7 @@
-import json, os, re, sys
+import json
+import os
+import re
+import sys
 
 AREAS = "ingest|bronze|silver|dq|gov|explore|sablony|ci|infra|docs|milnik"
 FORMAT = re.compile(rf"^({AREAS})(\([a-z0-9_-]+\))?!?: \S")

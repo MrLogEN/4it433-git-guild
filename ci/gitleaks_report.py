@@ -1,4 +1,6 @@
-import json, os, sys
+import json
+import os
+import sys
 
 def prop(v):  # escapování hodnot ve workflow commands
     return str(v).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A").replace(":", "%3A").replace(",", "%2C")
