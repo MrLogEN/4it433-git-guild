@@ -30,6 +30,7 @@ Závazná jsou jen pravidla ve složce `standards/` na větvi `main`. Než něco
 | `templates/` | soubory, které si týmy kopírují: rulesety (`*.json`), volající workflow `pr_check.yaml`, šablona PR, šablona `CODEOWNERS`, `AGENTS.md` a `CLAUDE.md` pro agenty týmů. Tyto pokyny neplatí pro práci v tomto repozitáři. Při změně standardu je ale aktualizuj taky |
 | `dpp-silver-standard/` | návrh standardu Silver od guildy Silver, zatím není závazný |
 | `.github/workflows/pr_check.yaml` | reusable workflow (`on: workflow_call`) s kontrolami. Týmy ho volají přes `templates/pr_check.yaml` |
+| `ci/` | Python skripty a výchozí `ruff.toml`, které reusable workflow spouští. Workflow si je stahuje ze stejného commitu, ve kterém je samo (`job.workflow_sha`), takže skript a workflow mají vždy stejnou verzi. Logiku kontrol piš sem, ne do YAML |
 
 ## Při úpravách v tomto repozitáři
 
