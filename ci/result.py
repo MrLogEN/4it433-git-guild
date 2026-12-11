@@ -1,4 +1,6 @@
-import json, os, sys
+import json
+import os
+import sys
 
 names = {
     "secrets": "Tajné klíče (gitleaks)",
