@@ -1,0 +1,67 @@
+{
+  "properties": {
+    "description": "Sestavení Silver z Bronze. Spouští se až po doběhnutí Bronze. Další Silver notebooky přidejte jako další aktivity.",
+    "parameters": {
+      "lakehouse": {
+        "type": "string",
+        "defaultValue": "lh_team_00"
+      },
+      "key_vault_url": {
+        "type": "string",
+        "defaultValue": ""
+      },
+      "hmac_secret_name": {
+        "type": "string",
+        "defaultValue": ""
+      }
+    },
+    "activities": [
+      {
+        "type": "TridentNotebook",
+        "typeProperties": {
+          "notebookId": "c41d4912-1e6c-414d-b452-208b46d1c124",
+          "workspaceId": "00000000-0000-0000-0000-000000000000",
+          "parameters": {
+            "lakehouse": {
+              "value": {
+                "value": "@pipeline().parameters.lakehouse",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "run_id": {
+              "value": {
+                "value": "@pipeline().RunId",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "key_vault_url": {
+              "value": {
+                "value": "@pipeline().parameters.key_vault_url",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "hmac_secret_name": {
+              "value": {
+                "value": "@pipeline().parameters.hmac_secret_name",
+                "type": "Expression"
+              },
+              "type": "string"
+            }
+          }
+        },
+        "policy": {
+          "timeout": "0.01:00:00",
+          "retry": 0,
+          "retryIntervalInSeconds": 300,
+          "secureInput": false,
+          "secureOutput": false
+        },
+        "name": "nb_silver_cestujici",
+        "dependsOn": []
+      }
+    ]
+  }
+}
