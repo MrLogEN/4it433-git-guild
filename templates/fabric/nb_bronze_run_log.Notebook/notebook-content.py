@@ -26,6 +26,10 @@
 # | `watermark_to` | nejvyšší hodnota sloupce z `watermark_columns` v řádcích běhu, jen velké tabulky Azure SQL |
 # | `status` | `FAILED`, když Copy job selhal; jinak `SUCCESS`, při rozdílu počtů `WARNING` |
 #
+# Sloupec pro `watermark_to` se hledá bez ohledu na velikost písmen (Copy job ukládá názvy velkými písmeny).
+# Když watermark spočítat nejde (sloupec v tabulce není), úspěšný Copy job nedostane `FAILED`: řádek má stav
+# `WARNING`, prázdné `watermark_to` a v logu typ chyby. Notebook doběhne a tabulky vypíše na konci.
+#
 # `_run_id` v Bronze je audit sloupec Copy jobu „Copy job run ID“, `run_id` musí být tato hodnota.
 
 # CELL ********************
@@ -84,12 +88,12 @@ if not (run_id and started_at and finished_at):
 if source not in {"fabric_sql", "azure_sql"} or copy_status not in {"SUCCESS", "FAILED"}:
     raise ValueError("source je fabric_sql nebo azure_sql, copy_status je SUCCESS nebo FAILED.")
 counts = json.loads(rows_source)
-marks = {table.lower(): column.lower() for table, column in json.loads(watermark_columns).items()}
+marks = {table.lower(): column for table, column in json.loads(watermark_columns).items()}
 if not counts:
     raise ValueError("Vyplňte rows_source: počet načtených řádků pro každou tabulku běhu.")
 
 common.use_lakehouse(lakehouse)
-failed = []
+failed, no_watermark = [], []
 for table, count in counts.items():
     target = f"bronze.{table.lower()}"
     log = {"run_id": run_id, "source_id": f"{source}.{table.lower()}", "target_table": target,
@@ -97,19 +101,30 @@ for table, count in counts.items():
            "rows_source": int(count)}
     try:
         log["rows_written"] = common.count_run_rows(target, run_id)
-        if table.lower() in marks:
-            log["watermark_to"] = common.run_max(target, run_id, marks[table.lower()])
         if copy_status == "SUCCESS":
             log["status"] = common.count_status(log["rows_source"], log["rows_written"])
     except Exception as e:
         log["error"] = common.safe_error(e)
         common.print_error(e, target)
         failed.append(target)
+    else:
+        if table.lower() in marks:
+            try:
+                log["watermark_to"] = common.run_max(target, run_id, marks[table.lower()])
+            except Exception as e:
+                # Copy job doběhl a počty jsou spočítané. Chybí jen watermark, proto WARNING, ne FAILED.
+                if log["status"] == "SUCCESS":
+                    log["status"] = "WARNING"
+                log["error"] = f"watermark_to: {common.safe_error(e)}"
+                common.print_error(e, f"{target}, sloupec pro watermark_to")
+                no_watermark.append(target)
     finally:
         common.log_run(**log)
     print(f"{target}: {log['status']}, v Bronze {log.get('rows_written')} z {log['rows_source']} řádků, "
           f"watermark_to {log.get('watermark_to')}")
 
+if no_watermark:
+    print(f"POZOR: watermark_to se nepodařilo spočítat pro {no_watermark}. Zkontrolujte watermark_columns.")
 if failed:
     raise RuntimeError(f"Log se nepodařilo dopočítat pro {len(failed)} tabulek, viz výstup výše.")
 

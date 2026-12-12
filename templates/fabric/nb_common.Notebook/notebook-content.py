@@ -357,11 +357,26 @@ def count_run_rows(table: str, run_id: str) -> int:
     return 0 if dt is None else dt.to_pyarrow_dataset().count_rows(filter=ds.field("_run_id") == run_id)
 
 
+def find_column(table: str, column: str) -> str:
+    """Skutečný název sloupce v tabulce bez ohledu na velikost písmen. Copy job ukládá názvy velkými písmeny."""
+    names = column_names(table)
+    if column in names:
+        return column
+    matches = [name for name in names if name.lower() == column.lower()]
+    if len(matches) != 1:
+        raise KeyError(f"Tabulka {table} nemá právě jeden sloupec {column}.")
+    return matches[0]
+
+
 def run_max(table: str, run_id: str, column: str) -> str | None:
-    """Nejvyšší hodnota sloupce v řádcích s daným _run_id, jako text (watermark_to, Bronze kap. 2.1)."""
+    """Nejvyšší hodnota sloupce v řádcích s daným _run_id, jako text (watermark_to, Bronze kap. 2.1).
+
+    Sloupec se hledá bez ohledu na velikost písmen. Když v tabulce není, skončí chybou KeyError.
+    """
     dt = open_table(table)
     if dt is None:
         return None
+    column = find_column(table, column)
     values = dt.to_pyarrow_dataset().to_table(columns=[column], filter=ds.field("_run_id") == run_id).column(0)
     top = pc.max(values).as_py()
     return None if top is None else str(top)
@@ -671,7 +686,8 @@ common = SimpleNamespace(
     # Bronze
     save_file=save_file, read_file=read_file, download=download, fetch_raw=fetch_raw,
     csv_to_table=csv_to_table, json_to_table=json_to_table, columns_to_rows=columns_to_rows,
-    bronze_columns=bronze_columns, count_run_rows=count_run_rows, run_max=run_max, write_bronze=write_bronze,
+    bronze_columns=bronze_columns, count_run_rows=count_run_rows, find_column=find_column, run_max=run_max,
+    write_bronze=write_bronze,
     # Silver
     ingested_at_utc=ingested_at_utc, read_bronze=read_bronze, source_timezone=source_timezone, to_utc=to_utc,
     clean_text=clean_text, to_bool=to_bool, hmac_key=hmac_key, pseudonymize=pseudonymize,
