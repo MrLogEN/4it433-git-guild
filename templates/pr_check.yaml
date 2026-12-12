@@ -24,7 +24,7 @@ jobs:
     uses: MrLogEN/4it433-git-guild/.github/workflows/pr_check.yaml@v1
     with:
       enforce-pr-title: true           # chybný název PR blokuje, opraví se úpravou názvu
-      enforce-commit-messages: false   # zprávy commitů zatím jen varují, později bude true
+      enforce-commit-messages: true    # chybná zpráva commitu blokuje, opraví se podle model_vetvi.md
 
   # Push do dev: jen tajné klíče. Vlastní jméno jobu, aby se výsledek
   # nepletl s kontrolami PR na stejném commitu (povinné kontroly v rulesetu).

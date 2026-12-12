@@ -6,7 +6,7 @@ on:
       enforce-commit-messages:
         description: "true = zpráva commitu mimo konvenci PR zablokuje, false = jen varování"
         type: boolean
-        default: false
+        default: true
       enforce-pr-title:
         description: "true = název PR mimo konvenci PR zablokuje, false = jen varování"
         type: boolean
@@ -160,18 +160,25 @@ jobs:
   commit-messages:
     name: Zprávy commitů (konvence)
     runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request'
+    # Při pushi do dev se chyba ukáže hned, dokud jde opravit amendem posledního commitu.
+    if: ${{ !github.event.deleted }}
     env:
       GH_TOKEN: ${{ github.token }}
       PR: ${{ github.event.pull_request.number }}
       PR_TITLE: ${{ github.event.pull_request.title }}
+      PUSH_COMMITS: ${{ toJSON(github.event.commits) }}
       ENFORCE_COMMITS: ${{ inputs.enforce-commit-messages }}
       ENFORCE_TITLE: ${{ inputs.enforce-pr-title }}
     steps:
       - name: Kontrola zpráv commitů a názvu PR
         run: |
-          gh api --paginate "repos/${{ github.repository }}/pulls/$PR/commits" \
-            --jq '.[] | {sha: .sha[0:7], msg: (.commit.message | split("\n")[0])}' > commits.jsonl
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            gh api --paginate "repos/${{ github.repository }}/pulls/$PR/commits" \
+              --jq '.[] | {sha: .sha[0:7], msg: (.commit.message | split("\n")[0])}' > commits.jsonl
+          else
+            # Push: nově pushnuté commity z události (i po přepisu historie)
+            jq -c '.[] | {sha: .id[0:7], msg: (.message | split("\n")[0])}' <<< "$PUSH_COMMITS" > commits.jsonl
+          fi
 
           python3 - <<'EOF'
           import json, os, re, sys
@@ -195,10 +202,10 @@ jobs:
                   return "popis začíná velkým písmenem"
               return None
 
-          # Název PR jde opravit kdykoli, commity v dev už ne. Proto má každý svůj přepínač.
+          # Název PR se opraví přejmenováním, commit přepisem historie dev. Proto má každý svůj přepínač.
           title_enforced = os.environ["ENFORCE_TITLE"] == "true"
           commits_enforced = os.environ["ENFORCE_COMMITS"] == "true"
-          items = [("název PR", os.environ["PR_TITLE"], title_enforced)]
+          items = [("název PR", os.environ["PR_TITLE"], title_enforced)] if os.environ["GITHUB_EVENT_NAME"] == "pull_request" else []
           with open("commits.jsonl") as f:
               items += [(c["sha"], c["msg"], commits_enforced) for c in map(json.loads, f)]
 
@@ -215,6 +222,10 @@ jobs:
               result = "přeskočeno" if msg.startswith(SKIP) else (("❌ " if enforced else "⚠️ ") + p if p else "✅")
               safe_msg = msg.replace("|", "\\|")
               rows.append(f"| {ref} | {safe_msg} | {result} |")
+
+          if blocking:
+              rows += ["", "Název PR opravte přejmenováním PR. Zprávu commitu opravte podle postupu "
+                       "[Oprava zprávy commitu v dev](https://github.com/MrLogEN/4it433-git-guild/blob/main/standards/model_vetvi.md#oprava-zprávy-commitu-v-dev)."]
 
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
               f.write("\n".join(rows) + "\n")
