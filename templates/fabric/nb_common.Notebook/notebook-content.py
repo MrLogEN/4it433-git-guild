@@ -140,7 +140,7 @@ RUN_LOG_SCHEMA = pa.schema([
     ("schema_changed", pa.bool_()),
     ("raw_file_path", pa.string()),
     ("watermark_to", pa.string()),
-    ("error", pa.string()),
+    ("error_message", pa.string()),
 ])
 RUN_STATUSES = {"SUCCESS", "WARNING", "FAILED"}
 
@@ -152,11 +152,11 @@ def count_status(rows_source: int, rows_written: int) -> str:
 
 def log_run(run_id: str, source_id: str, target_table: str, started_at: datetime, status: str,
             rows_source: int | None = None, rows_written: int | None = None, schema_changed: bool | None = None,
-            raw_file_path: str | None = None, watermark_to: str | None = None, error: str | None = None,
-            finished_at: datetime | None = None) -> None:
+            raw_file_path: str | None = None, watermark_to: str | None = None,
+            error_message: str | None = None, finished_at: datetime | None = None) -> None:
     """Zapíše jeden řádek do meta.run_log. Volá se ve finally, aby se zapsal i neúspěšný běh.
 
-    error je jen výstup safe_error(), nikdy text výjimky.
+    error_message je jen výstup safe_error(), nikdy text výjimky.
     """
     if status not in RUN_STATUSES:
         raise ValueError(f"Neznámý stav {status!r}, povolené jsou {sorted(RUN_STATUSES)}.")
@@ -172,7 +172,7 @@ def log_run(run_id: str, source_id: str, target_table: str, started_at: datetime
         "schema_changed": schema_changed,
         "raw_file_path": raw_file_path,
         "watermark_to": watermark_to,
-        "error": error,
+        "error_message": error_message,
     }
     append_table("meta.run_log", pa.Table.from_pylist([row], schema=RUN_LOG_SCHEMA))
 

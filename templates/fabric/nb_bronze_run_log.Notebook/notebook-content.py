@@ -104,7 +104,7 @@ for table, count in counts.items():
         if copy_status == "SUCCESS":
             log["status"] = common.count_status(log["rows_source"], log["rows_written"])
     except Exception as e:
-        log["error"] = common.safe_error(e)
+        log["error_message"] = common.safe_error(e)
         common.print_error(e, target)
         failed.append(target)
     else:
@@ -115,7 +115,7 @@ for table, count in counts.items():
                 # Copy job doběhl a počty jsou spočítané. Chybí jen watermark, proto WARNING, ne FAILED.
                 if log["status"] == "SUCCESS":
                     log["status"] = "WARNING"
-                log["error"] = f"watermark_to: {common.safe_error(e)}"
+                log["error_message"] = f"watermark_to: {common.safe_error(e)}"
                 common.print_error(e, f"{target}, sloupec pro watermark_to")
                 no_watermark.append(target)
     finally:

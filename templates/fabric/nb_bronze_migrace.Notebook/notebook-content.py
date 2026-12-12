@@ -130,7 +130,7 @@ for old_name in old_tables:
         log["rows_written"] = common.count_run_rows(target, run_id)
         log["status"] = common.count_status(log["rows_source"], log["rows_written"])
     except Exception as e:
-        log["error"] = common.safe_error(e)
+        log["error_message"] = common.safe_error(e)
         common.print_error(e, target)
     finally:
         common.log_run(**log)

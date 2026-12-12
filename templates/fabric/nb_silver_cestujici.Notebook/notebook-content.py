@@ -128,7 +128,7 @@ try:
     log["status"] = "SUCCESS"
     print(f"{TARGET}: zapsáno {log['rows_written']} z {log['rows_source']} řádků, v karanténě {quarantined}")
 except Exception as e:
-    log["error"] = common.safe_error(e)
+    log["error_message"] = common.safe_error(e)
     common.print_error(e, TARGET)
     # Nová výjimka jen s bezpečným textem. Samotné raise by text původní chyby vypsalo do výstupu buňky.
     raise RuntimeError(common.safe_error(e)) from None

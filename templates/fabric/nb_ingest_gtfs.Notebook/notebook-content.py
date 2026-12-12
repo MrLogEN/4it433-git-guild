@@ -89,7 +89,7 @@ try:
 except Exception as e:
     # Bez staženého ZIPu selžou všechny tabulky, do logu jde řádek za každou.
     for member, target in MEMBERS.items():
-        common.log_run(**new_log(member, target), error=common.safe_error(e))
+        common.log_run(**new_log(member, target), error_message=common.safe_error(e))
     common.print_error(e, URL)
     # Nová výjimka jen s bezpečným textem. Samotné raise by text původní chyby vypsalo do výstupu buňky.
     raise RuntimeError(common.safe_error(e)) from None
@@ -104,7 +104,7 @@ for member, target in MEMBERS.items():
             tbl, target, SOURCE, run_id, ingested_at, snapshot_date=run_date)
         log["status"] = common.count_status(log["rows_source"], log["rows_written"])
     except Exception as e:
-        log["error"] = common.safe_error(e)
+        log["error_message"] = common.safe_error(e)
         common.print_error(e, target)
         failed.append(target)
     finally:
