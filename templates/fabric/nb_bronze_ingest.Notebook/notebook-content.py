@@ -42,6 +42,7 @@ import io
 import json
 import re
 import struct
+import traceback
 import unicodedata
 import urllib.parse
 import uuid
@@ -402,6 +403,39 @@ def add_technical_columns(tbl: pa.Table, source: str, extra: dict) -> pa.Table:
     return tbl
 
 
+def safe_error(e: BaseException) -> str:
+    """Text chyby pro meta.run_log: typ chyby, bezpečný kód a funkce, kde chyba vznikla.
+
+    Text výjimky se nezapisuje nikdy. Zpráva z HTTP klienta může obsahovat URL s tokenem,
+    zpráva z ovladače databáze nebo z převodu typů hodnotu z řádku, tedy i osobní údaj.
+    Detail chyby vypisuje print_error() jen do výstupu notebooku.
+    """
+    parts = [type(e).__name__]
+    status = getattr(getattr(e, "response", None), "status_code", None)
+    if isinstance(status, int):
+        parts.append(f"http_status={status}")
+    sqlstate = e.args[0] if e.args else None  # pyodbc dává SQLSTATE jako první argument
+    if type(e).__module__ == "pyodbc" and isinstance(sqlstate, str) and re.fullmatch(r"[0-9A-Z]{5}", sqlstate):
+        parts.append(f"sqlstate={sqlstate}")
+    tb = e.__traceback__
+    while tb is not None and tb.tb_next is not None:
+        tb = tb.tb_next
+    if tb is not None:
+        parts.append(f"v {tb.tb_frame.f_code.co_name}")
+    return " ".join(parts)
+
+
+def print_error(e: BaseException, target: str) -> None:
+    """Vypíše celou chybu do výstupu notebooku, aby šla dohledat bez nového spuštění.
+
+    Výstup vidí jen členové workspace, do Gitu ani do meta.run_log se neukládá.
+    Parametry za otazníkem v URL se skrývají, protože v nich bývá token.
+    """
+    text = "".join(traceback.format_exception(type(e), e, e.__traceback__))
+    text = re.sub(r"(https?://[^\s?'\"<>]+)\?[^\s'\"<>]*", r"\1?<skryto>", text)
+    print(f"CHYBA při načítání {target}:\n{text}")
+
+
 def append(tbl: pa.Table, path: str) -> None:
     """Jen přidání řádků. Existující řádky se nemění ani nemažou, nový sloupec ze zdroje se přidá."""
     write_deltalake(f"{LAKEHOUSE_PATH}/Tables/{path}", tbl, mode="append", schema_mode="merge",
@@ -429,9 +463,8 @@ def load(source_object: str, target: str, read) -> str:
         entry["rows_written"] = tbl.num_rows
         entry.update(status="SUCCESS", error_message=None)
     except Exception as e:
-        # Do logu nepatří tokeny, hesla ani osobní údaje. Zpráva z ovladače databáze
-        # může obsahovat hodnoty z řádku, proto ji před zápisem zkontrolujte.
-        entry.update(status="FAILED", error_message=f"{type(e).__name__}: {e}"[:1000])
+        entry.update(status="FAILED", error_message=safe_error(e))
+        print_error(e, entry["target_table"])
     finally:
         entry["finished_at"] = datetime.now(timezone.utc)
         append(pa.Table.from_pylist([entry], schema=RUN_LOG_SCHEMA), "meta/run_log")
