@@ -1,0 +1,636 @@
+# Fabric notebook source
+
+# METADATA ********************
+
+# META {
+# META   "kernel_info": {
+# META     "name": "jupyter",
+# META     "jupyter_kernel_name": "python3.12"
+# META   }
+# META }
+
+# MARKDOWN ********************
+
+# # nb_common
+#
+# Sdílené funkce pro Bronze a Silver. Čistý Python bez Sparku. Notebook se nespouští sám, volající notebook
+# ho vloží příkazem `%run nb_common` v samostatné buňce hned za buňkou parametrů a pak si funkce převezme:
+#
+# ```python
+# common = globals()["common"]  # funkce z nb_common, přes globals() kvůli lintu (ruff F821)
+# common.use_lakehouse(lakehouse)
+# ```
+#
+# | Část | Funkce |
+# | --- | --- |
+# | Společné | `use_lakehouse`, `start_run`, `log_run`, `count_status`, `safe_error`, `print_error` |
+# | Bronze | `fetch_raw`, `save_file`, `write_bronze`, `csv_to_table`, `json_to_table`, `columns_to_rows`, `count_run_rows`, `run_max` |
+# | Silver | `read_bronze`, `source_timezone`, `to_utc`, `clean_text`, `to_bool`, `hmac_key`, `pseudonymize`, `apply_dq`, `write_silver`, `get_watermark`, `set_watermark` |
+#
+# Do `meta.run_log` se nikdy nezapisuje text výjimky, jen výstup `safe_error()`: typ chyby, u HTTP stavový kód,
+# u databáze SQLSTATE a funkce, kde chyba vznikla. Celá chyba jde jen do výstupu buňky přes `print_error()`.
+
+# CELL ********************
+
+import csv
+import hashlib
+import hmac
+import io
+import json
+import re
+import traceback
+import unicodedata
+import uuid
+from datetime import date, datetime, timezone
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+from urllib.parse import unquote, urlsplit
+
+import polars as pl
+import pyarrow as pa
+import pyarrow.compute as pc
+import pyarrow.dataset as ds
+import requests
+from deltalake import DeltaTable, write_deltalake
+from deltalake.exceptions import TableNotFoundError
+
+# METADATA ********************
+
+# META {
+# META   "language": "python",
+# META   "language_group": "jupyter_python"
+# META }
+
+# MARKDOWN ********************
+
+# ## Společné: lakehouse, běh, log a chyby
+
+# CELL ********************
+
+SCHEMAS = {"bronze", "silver", "meta"}
+_lakehouse_path = ""
+
+
+def use_lakehouse(name: str) -> None:
+    """Nastaví lakehouse, do kterého se čte a zapisuje. Volá se jednou hned po %run nb_common."""
+    global _lakehouse_path
+    _lakehouse_path = notebookutils.lakehouse.getWithProperties(name)["properties"]["abfsPath"]
+
+
+def lakehouse_path() -> str:
+    if not _lakehouse_path:
+        raise RuntimeError("Nejdřív zavolejte use_lakehouse(lakehouse).")
+    return _lakehouse_path
+
+
+def storage_options() -> dict:
+    """Token pro OneLake. Získává se při každém volání, aby dlouhý běh nepoužil prošlý token."""
+    return {"bearer_token": notebookutils.credentials.getToken("storage"), "use_fabric_endpoint": "true"}
+
+
+def table_uri(table: str) -> str:
+    """'bronze.gtfs_routes' -> abfss://.../Tables/bronze/gtfs_routes. Jiná schémata než bronze, silver, meta odmítne."""
+    schema, _, name = table.partition(".")
+    if schema not in SCHEMAS or not re.fullmatch(r"[a-z0-9_]+", name):
+        raise ValueError(f"Neplatný název tabulky {table!r}, čekám bronze|silver|meta.<název>.")
+    return f"{lakehouse_path()}/Tables/{schema}/{name}"
+
+
+def open_table(table: str) -> DeltaTable | None:
+    """Delta tabulka, nebo None, když ještě neexistuje."""
+    try:
+        return DeltaTable(table_uri(table), storage_options=storage_options())
+    except TableNotFoundError:
+        return None
+
+
+def column_names(table: str) -> list[str]:
+    dt = open_table(table)
+    return [] if dt is None else [field.name for field in dt.schema().fields]
+
+
+def append_table(table: str, data: pa.Table) -> None:
+    """Jen přidání řádků. Nový sloupec se do tabulky přidá (schema_mode merge)."""
+    write_deltalake(table_uri(table), data, mode="append", schema_mode="merge", storage_options=storage_options())
+
+
+def start_run(run_id: str = "", run_date: str = "") -> tuple[str, datetime, date]:
+    """Vrátí (run_id, začátek běhu v UTC, datum běhu).
+
+    run_id přichází z pipeline (@pipeline().RunId), při ručním spuštění je prázdné a vznikne nové uuid4.
+    Začátek běhu je _ingested_at pro všechny tabulky běhu (Bronze kap. 4).
+    """
+    started_at = datetime.now(timezone.utc)
+    return run_id or str(uuid.uuid4()), started_at, date.fromisoformat(run_date) if run_date else started_at.date()
+
+
+# meta.run_log podle Bronze standardu, kap. 6. Jeden řádek na cílovou tabulku a běh, stejně pro Bronze i Silver.
+RUN_LOG_SCHEMA = pa.schema([
+    ("run_id", pa.string()),
+    ("source_id", pa.string()),
+    ("target_table", pa.string()),
+    ("started_at", pa.timestamp("us", tz="UTC")),
+    ("finished_at", pa.timestamp("us", tz="UTC")),
+    ("status", pa.string()),
+    ("rows_source", pa.int64()),
+    ("rows_written", pa.int64()),
+    ("schema_changed", pa.bool_()),
+    ("raw_file_path", pa.string()),
+    ("watermark_to", pa.string()),
+    ("error", pa.string()),
+])
+RUN_STATUSES = {"SUCCESS", "WARNING", "FAILED"}
+
+
+def count_status(rows_source: int, rows_written: int) -> str:
+    """SUCCESS, když počty sedí, jinak WARNING (Bronze kap. 6)."""
+    return "SUCCESS" if rows_source == rows_written else "WARNING"
+
+
+def log_run(run_id: str, source_id: str, target_table: str, started_at: datetime, status: str,
+            rows_source: int | None = None, rows_written: int | None = None, schema_changed: bool | None = None,
+            raw_file_path: str | None = None, watermark_to: str | None = None, error: str | None = None,
+            finished_at: datetime | None = None) -> None:
+    """Zapíše jeden řádek do meta.run_log. Volá se ve finally, aby se zapsal i neúspěšný běh.
+
+    error je jen výstup safe_error(), nikdy text výjimky.
+    """
+    if status not in RUN_STATUSES:
+        raise ValueError(f"Neznámý stav {status!r}, povolené jsou {sorted(RUN_STATUSES)}.")
+    row = {
+        "run_id": run_id,
+        "source_id": source_id,
+        "target_table": target_table,
+        "started_at": started_at,
+        "finished_at": finished_at or datetime.now(timezone.utc),
+        "status": status,
+        "rows_source": rows_source,
+        "rows_written": rows_written,
+        "schema_changed": schema_changed,
+        "raw_file_path": raw_file_path,
+        "watermark_to": watermark_to,
+        "error": error,
+    }
+    append_table("meta.run_log", pa.Table.from_pylist([row], schema=RUN_LOG_SCHEMA))
+
+
+def safe_error(e: BaseException) -> str:
+    """Text chyby pro meta.run_log: typ chyby, bezpečný kód a funkce, kde chyba vznikla.
+
+    Text výjimky se nezapisuje nikdy. Zpráva z HTTP klienta může obsahovat URL s tokenem,
+    zpráva z ovladače databáze nebo z převodu typů hodnotu z řádku, tedy i osobní údaj.
+    """
+    parts = [type(e).__name__]
+    status = getattr(getattr(e, "response", None), "status_code", None)
+    if isinstance(status, int):
+        parts.append(f"http_status={status}")
+    sqlstate = e.args[0] if e.args else None  # pyodbc dává SQLSTATE jako první argument
+    if type(e).__module__ == "pyodbc" and isinstance(sqlstate, str) and re.fullmatch(r"[0-9A-Z]{5}", sqlstate):
+        parts.append(f"sqlstate={sqlstate}")
+    tb = e.__traceback__
+    while tb is not None and tb.tb_next is not None:
+        tb = tb.tb_next
+    if tb is not None:
+        parts.append(f"v {tb.tb_frame.f_code.co_name}")
+    return " ".join(parts)
+
+
+def print_error(e: BaseException, target: str) -> None:
+    """Vypíše celou chybu do výstupu buňky, aby šla dohledat bez nového spuštění.
+
+    Výstup vidí jen členové workspace, do Gitu ani do meta.run_log se neukládá.
+    Parametry za otazníkem v URL se skrývají, protože v nich bývá token.
+    """
+    text = "".join(traceback.format_exception(type(e), e, e.__traceback__))
+    text = re.sub(r"(https?://[^\s?'\"<>]+)\?[^\s'\"<>]*", r"\1?<skryto>", text)
+    print(f"CHYBA při zpracování {target}:\n{text}")
+
+# METADATA ********************
+
+# META {
+# META   "language": "python",
+# META   "language_group": "jupyter_python"
+# META }
+
+# MARKDOWN ********************
+
+# ## Bronze: surové soubory a zápis
+#
+# Bronze data neopravuje ani nepřevádí (Bronze kap. 1 a 5). Názvy sloupců jen malými písmeny, znaky, které Delta
+# nepovolí, se nahradí podtržítkem. Vnořené objekty JSON zůstávají jako struktura. Zápis je jen append.
+
+# CELL ********************
+
+DELTA_FORBIDDEN = re.compile(r"[ ,;{}()\n\t=]")
+
+
+def save_file(content: bytes, relative_path: str) -> bool:
+    """Uloží soubor do lakehouse (např. Files/raw/...). Existující soubor nepřepíše.
+
+    Soubor se nahraje pod dočasným názvem a pak přesune, aby na cílové cestě nikdy nebyl napůl zapsaný.
+    Vrátí True, když soubor zapsal, False, když už existoval.
+    """
+    fs = notebookutils.fs
+    path = f"{lakehouse_path()}/{relative_path}"
+    if fs.exists(path):
+        return False
+    folder = path.rsplit("/", 1)[0]
+    fs.mkdirs(folder)
+    staged = f"{folder}/.tmp-{uuid.uuid4().hex}"
+    with TemporaryDirectory() as temp_dir:
+        local = Path(temp_dir) / "file"
+        local.write_bytes(content)
+        try:
+            if not fs.cp(local.as_uri(), staged):
+                raise OSError("Soubor se nepodařilo nahrát do OneLake.")
+            if fs.mv(staged, path, False, False):
+                return True
+        finally:
+            if fs.exists(staged):
+                fs.rm(staged)
+    if not fs.exists(path):
+        raise OSError("Soubor se nepodařilo uložit na cílovou cestu.")
+    return False
+
+
+def read_file(relative_path: str) -> bytes:
+    with TemporaryDirectory() as temp_dir:
+        local = Path(temp_dir) / "file"
+        if not notebookutils.fs.cp(f"{lakehouse_path()}/{relative_path}", local.as_uri()):
+            raise OSError("Soubor se nepodařilo načíst z OneLake.")
+        return local.read_bytes()
+
+
+def download(url: str, headers: dict | None = None, secrets: dict | None = None, key_vault_url: str = "") -> bytes:
+    """Stáhne URL. headers = veřejné hlavičky, secrets = {hlavička: název tajemství v Key Vault}.
+
+    Tajné hlavičky se posílají jen přes HTTPS a bez přesměrování, aby neodešly na jinou adresu.
+    """
+    headers = dict(headers or {})
+    if secrets:
+        if urlsplit(url).scheme != "https" or urlsplit(key_vault_url).scheme != "https":
+            raise ValueError("Tajné hlavičky jen přes HTTPS a s HTTPS adresou Key Vault v key_vault_url.")
+        for name, secret_name in secrets.items():
+            headers[name] = notebookutils.credentials.getSecret(key_vault_url, secret_name)
+    response = requests.get(url, headers=headers, timeout=300, allow_redirects=not secrets)
+    if secrets and response.is_redirect:
+        raise ValueError("S tajnou hlavičkou použijte cílové URL bez přesměrování.")
+    response.raise_for_status()
+    return response.content
+
+
+def fetch_raw(url: str, source: str, run_date: date, filename: str = "", **download_options) -> tuple[bytes, str]:
+    """Surový soubor nebo odpověď API pro daný den. Vrátí (obsah, cesta pro raw_file_path).
+
+    Ukládá se beze změny do Files/raw/<zdroj>/<YYYY-MM-DD>/<původní_název> (Bronze kap. 3).
+    Když soubor pro daný den už existuje, znovu se nestahuje (Bronze kap. 7).
+    """
+    filename = filename or unquote(urlsplit(url).path.rstrip("/").rsplit("/", 1)[-1])
+    if not filename or filename in {".", ".."} or "/" in filename or "\\" in filename:
+        raise ValueError("Z URL nejde určit název souboru, zadejte filename.")
+    relative_path = f"Files/raw/{source}/{run_date.isoformat()}/{filename}"
+    if notebookutils.fs.exists(f"{lakehouse_path()}/{relative_path}"):
+        return read_file(relative_path), relative_path
+    content = download(url, **download_options)
+    if not save_file(content, relative_path):  # mezitím ho uložil jiný běh
+        content = read_file(relative_path)
+    return content, relative_path
+
+
+def csv_to_table(content: bytes, encoding: str = "utf-8-sig", delimiter: str = ",") -> pa.Table:
+    """CSV beze změny hodnot: všechny sloupce jako text, prázdná hodnota zůstává prázdným textem."""
+    reader = csv.reader(io.StringIO(content.decode(encoding), newline=""), delimiter=delimiter)
+    header = next(reader)
+    rows = [row for row in reader if row]
+    if any(len(row) != len(header) for row in rows):
+        raise ValueError("Řádek CSV má jiný počet hodnot než hlavička.")
+    arrays = [pa.array([row[i] for row in rows], pa.string()) for i in range(len(header))]
+    return pa.Table.from_arrays(arrays, names=header)
+
+
+def json_to_table(records: list[dict]) -> pa.Table:
+    """Záznamy JSON tak, jak přišly: vnořené objekty jako struktura, seznamy jako seznam (Bronze kap. 5).
+
+    Sloupec, který má v různých záznamech různé typy, se uloží jako text JSON, aby se hodnota neztratila.
+    """
+    names = list(dict.fromkeys(key for record in records for key in record))
+    arrays = []
+    for name in names:
+        values = [record.get(name) for record in records]
+        try:
+            arrays.append(pa.array(values))
+        except (pa.ArrowInvalid, pa.ArrowTypeError):
+            arrays.append(pa.array([None if v is None else json.dumps(v, ensure_ascii=False) for v in values]))
+    return pa.Table.from_arrays(arrays, names=names)
+
+
+def columns_to_rows(columns: dict[str, list]) -> list[dict]:
+    """Objekt jednoduchých polí stejné délky (např. hourly z Open-Meteo) na řádky. Bronze kap. 5 to povoluje."""
+    names = list(columns)
+    return [dict(zip(names, values, strict=True)) for values in zip(*columns.values(), strict=True)]
+
+
+def bronze_columns(names: list[str]) -> list[str]:
+    """Názvy sloupců ze zdroje jen malými písmeny (Bronze kap. 3).
+
+    Znaky, které Delta nepovolí (mezera, čárka, závorka...), se nahradí podtržítkem. Tým to uvede v README.
+    """
+    result = [DELTA_FORBIDDEN.sub("_", str(name).strip().lower()) for name in names]
+    duplicates = sorted({name for name in result if result.count(name) > 1})
+    if duplicates:
+        raise ValueError(f"Po převodu na malá písmena se opakují sloupce {duplicates}.")
+    return result
+
+
+def _null_columns_as_text(tbl: pa.Table) -> pa.Table:
+    """Sloupec, který je v celém načtení prázdný, nemá typ. Delta ho neumí uložit, proto se uloží jako text."""
+    for i, field in enumerate(tbl.schema):
+        if pa.types.is_null(field.type):
+            tbl = tbl.set_column(i, field.name, tbl.column(i).cast(pa.string()))
+    return tbl
+
+
+def count_run_rows(table: str, run_id: str) -> int:
+    """Počet řádků tabulky s daným _run_id (rows_written podle Bronze kap. 6)."""
+    dt = open_table(table)
+    return 0 if dt is None else dt.to_pyarrow_dataset().count_rows(filter=ds.field("_run_id") == run_id)
+
+
+def run_max(table: str, run_id: str, column: str) -> str | None:
+    """Nejvyšší hodnota sloupce v řádcích s daným _run_id, jako text (watermark_to, Bronze kap. 2.1)."""
+    dt = open_table(table)
+    if dt is None:
+        return None
+    values = dt.to_pyarrow_dataset().to_table(columns=[column], filter=ds.field("_run_id") == run_id).column(0)
+    top = pc.max(values).as_py()
+    return None if top is None else str(top)
+
+
+def write_bronze(df, target_table: str, source: str, run_id: str, ingested_at: datetime,
+                 snapshot_date: date | None = None) -> tuple[int, bool]:
+    """Přidá technické sloupce a zapíše řádky do Bronze jen přidáním (append).
+
+    df je pyarrow Table nebo polars DataFrame. snapshot_date jen u GTFS a seznamu zastávek PID (Bronze kap. 4).
+    Vrátí (rows_written, schema_changed): počet řádků v Bronze s tímto _run_id a jestli zdroj přinesl nový sloupec.
+    """
+    if not target_table.startswith("bronze."):
+        raise ValueError("write_bronze zapisuje jen do schématu bronze.")
+    tbl = df.to_arrow() if hasattr(df, "to_arrow") else df
+    tbl = _null_columns_as_text(tbl.rename_columns(bronze_columns(tbl.column_names)))
+    n = tbl.num_rows
+    tbl = tbl.append_column("_source", pa.array([source] * n, pa.string()))
+    # Text ISO 8601 v UTC, stejně jako audit sloupec Copy jobu (Bronze kap. 4).
+    ingested_text = ingested_at.astimezone(timezone.utc).isoformat()
+    tbl = tbl.append_column("_ingested_at", pa.array([ingested_text] * n, pa.string()))
+    tbl = tbl.append_column("_run_id", pa.array([run_id] * n, pa.string()))
+    if snapshot_date is not None:
+        tbl = tbl.append_column("_snapshot_date", pa.array([snapshot_date] * n, pa.date32()))
+
+    existing = open_table(target_table)
+    schema_changed = False
+    if existing is not None:
+        fields = {field.name: str(field.type).lower() for field in existing.schema().fields}
+        if "timestamp" in fields.get("_ingested_at", ""):
+            raise ValueError("Sloupec _ingested_at je v tabulce timestamp. Před appendem ho převeďte na text ISO 8601.")
+        schema_changed = bool(set(tbl.column_names) - fields.keys())
+    append_table(target_table, tbl)
+    return count_run_rows(target_table, run_id), schema_changed
+
+# METADATA ********************
+
+# META {
+# META   "language": "python",
+# META   "language_group": "jupyter_python"
+# META }
+
+# MARKDOWN ********************
+
+# ## Silver: čtení z Bronze, časy, pseudonymizace, DQ a zápis
+#
+# Kostra podle `standards/silver.md` a `standards/governance.md`. Silver čte jen z Bronze, převádí čas jen jednou
+# (zóna zdroje je v `meta.sources`), DQ kontroluje původní hodnoty před pseudonymizací a zapisuje přes MERGE
+# nebo celým znovusestavením.
+
+# CELL ********************
+
+TRUE_VALUES = ["A", "Y", "1", "TRUE"]
+FALSE_VALUES = ["N", "0", "FALSE"]
+
+
+def ingested_at_utc(column: str = "_ingested_at") -> pl.Expr:
+    """Text ISO 8601 z Bronze (notebook i Copy job) na timestamp v UTC. Hodnota bez zóny se bere jako UTC."""
+    text = pl.col(column).cast(pl.String).str.replace(r"Z$", "+00:00")
+    aware = [text.str.to_datetime(f, time_unit="us", strict=False).dt.convert_time_zone("UTC")
+             for f in ("%Y-%m-%dT%H:%M:%S%.f%:z", "%Y-%m-%dT%H:%M:%S%:z")]
+    naive = [text.str.to_datetime(f, time_unit="us", strict=False).dt.replace_time_zone("UTC")
+             for f in ("%Y-%m-%dT%H:%M:%S%.f", "%Y-%m-%dT%H:%M:%S")]
+    return pl.coalesce(*aware, *naive).alias(column)
+
+
+def read_bronze(table: str, since: datetime | None = None) -> pl.DataFrame:
+    """Bronze tabulka jako polars DataFrame: názvy sloupců malými písmeny, _ingested_at jako timestamp v UTC.
+
+    since je watermark z get_watermark(): čtou se jen řádky s _ingested_at >= since, duplicity odstraní MERGE.
+    """
+    names = column_names(table)
+    if not names:
+        raise ValueError(f"Tabulka {table} neexistuje.")
+    lf = pl.scan_delta(table_uri(table), storage_options=storage_options())
+    lf = lf.rename({name: name.lower() for name in names if name != name.lower()}).with_columns(ingested_at_utc())
+    if since is not None:
+        lf = lf.filter(pl.col("_ingested_at") >= since)
+    return lf.collect()
+
+
+def source_timezone(source: str) -> tuple[str, bool]:
+    """(zóna zdroje, je ověřená) z meta.sources. V kódu notebooku zóna napevno není (silver.md)."""
+    sources = pl.read_delta(table_uri("meta.sources"), storage_options=storage_options())
+    rows = sources.filter(pl.col("source") == source).select("source_timezone", "tz_verified").unique()
+    if rows.height != 1 or rows["source_timezone"][0] is None:
+        raise ValueError(f"meta.sources nemá pro zdroj {source} právě jednu časovou zónu.")
+    return rows["source_timezone"][0], bool(rows["tz_verified"][0])
+
+
+def to_utc(column: str, tz: str) -> pl.Expr:
+    """Místní čas zdroje na timestamp v UTC. Neexistující čas při přechodu na letní čas je null.
+
+    Funguje i pro sloupec, který Bronze uložil jako timestamp označený UTC, i když je to místní čas zdroje.
+    """
+    local = pl.col(column).dt.replace_time_zone(tz, ambiguous="earliest", non_existent="null")
+    return local.dt.convert_time_zone("UTC").alias(column)
+
+
+def clean_text(column: str) -> pl.Expr:
+    """Text bez mezer na okrajích, prázdný řetězec je null (silver.md)."""
+    value = pl.col(column).str.strip_chars()
+    return pl.when(value == "").then(None).otherwise(value).alias(column)
+
+
+def to_bool(column: str) -> pl.Expr:
+    """A, Y, 1, true -> true; N, 0, false -> false; jinak null (silver.md). Na null patří DQ pravidlo."""
+    value = pl.col(column).cast(pl.String).str.strip_chars().str.to_uppercase()
+    return pl.when(value.is_in(TRUE_VALUES)).then(True).when(value.is_in(FALSE_VALUES)).then(False).alias(column)
+
+
+def hmac_key(key_vault_url: str, secret_name: str) -> bytes:
+    """HMAC klíč z Key Vault pod identitou běhu. Klíč nevypisujte, neukládejte a nevracejte z notebooku."""
+    if not (key_vault_url and secret_name):
+        raise ValueError("Chybí key_vault_url nebo název tajemství s HMAC klíčem.")
+    return notebookutils.credentials.getSecret(key_vault_url, secret_name).encode("utf-8")
+
+
+def normalize_identity(value: str) -> str:
+    """Normalizace před hashováním: Unicode NFC, jedna mezera mezi slovy, bez rozdílu velkých a malých písmen."""
+    return " ".join(unicodedata.normalize("NFC", value).split()).casefold()
+
+
+def pseudonymize(column: str, domain: str, key: bytes, alias: str) -> pl.Expr:
+    """HMAC-SHA256 pseudonym. domain (passenger, document...) odděluje identity (governance, metoda hash).
+
+    Chybějící hodnota dá null, na který patří DQ varování key_incomplete.
+    """
+    def digest(value) -> str | None:
+        text = normalize_identity(str(value))
+        return hmac.new(key, f"{domain}|{text}".encode(), hashlib.sha256).hexdigest() if text else None
+
+    return pl.col(column).map_elements(digest, return_dtype=pl.String).alias(alias)
+
+
+def load_dq_rules(target_table: str) -> list[dict]:
+    """Aktivní pravidla z meta.dq_rule pro cílovou tabulku.
+
+    Sloupce: rule_id, target_table, column_name, description, severity (warning | quarantine),
+    expression (SQL podmínka pro polars, pravdivá u vadného řádku), is_active.
+    """
+    dt = open_table("meta.dq_rule")
+    if dt is None:
+        return []
+    rules = pl.from_arrow(dt.to_pyarrow_table())
+    return rules.filter((pl.col("target_table") == target_table) & pl.col("is_active")).to_dicts()
+
+
+def apply_dq(df: pl.DataFrame, target_table: str, run_id: str, key_columns: list[str]) -> tuple[pl.DataFrame, int]:
+    """Vyhodnotí DQ pravidla nad původními hodnotami, ještě před pseudonymizací (governance, Silver pravidlo 1).
+
+    warning: kód pravidla se přidá do _dq_issues (oddělené ;, null = bez nálezu).
+    quarantine: řádek se přesune do silver.quarantine_<tabulka>.
+    Výsledky jdou do meta.dq_results. Vrátí (řádky pro Silver, počet řádků v karanténě).
+    """
+    rules = load_dq_rules(target_table)
+    evaluated_at = datetime.now(timezone.utc)
+    flags = {rule["rule_id"]: f"__dq_{rule['rule_id']}" for rule in rules}
+    data_columns = df.columns
+    if rules:
+        df = df.with_columns([pl.sql_expr(r["expression"]).fill_null(False).alias(flags[r["rule_id"]]) for r in rules])
+
+    warnings = [pl.when(pl.col(flags[r["rule_id"]])).then(pl.lit(r["rule_id"]))
+                for r in rules if r["severity"] == "warning"]
+    issues = pl.concat_str(warnings, separator=";", ignore_nulls=True) if warnings else pl.lit(None, pl.String)
+    df = df.with_columns(pl.when(issues == "").then(None).otherwise(issues).alias("_dq_issues"))
+
+    results, quarantine = [], []
+    for rule in rules:
+        failed = df.filter(pl.col(flags[rule["rule_id"]]))
+        results.append({"run_id": run_id, "rule_id": rule["rule_id"], "target_table": target_table,
+                        "rows_checked": df.height, "rows_failed": failed.height, "evaluated_at": evaluated_at})
+        if rule["severity"] == "quarantine" and failed.height:
+            quarantine.append(failed.select(
+                pl.concat_str([pl.col(k).cast(pl.String) for k in key_columns], separator="|").alias("row_key"),
+                pl.lit(rule["rule_id"]).alias("rule_id"),
+                pl.lit(run_id).alias("run_id"),
+                pl.lit(rule["description"]).alias("reason"),
+                pl.struct(data_columns).struct.json_encode().alias("row_content"),
+                pl.lit(evaluated_at).alias("quarantined_at"),
+            ))
+    if results:
+        append_table("meta.dq_results", pa.Table.from_pylist(results))
+    if quarantine:
+        append_table(f"silver.quarantine_{target_table.partition('.')[2]}", pl.concat(quarantine).to_arrow())
+
+    blocking = [pl.col(flags[r["rule_id"]]) for r in rules if r["severity"] == "quarantine"]
+    clean = df.filter(~pl.any_horizontal(blocking)) if blocking else df
+    return clean.drop(list(flags.values())), df.height - clean.height
+
+
+def write_silver(df: pl.DataFrame, target_table: str, keys: list[str] | None = None) -> int:
+    """Zápis do Silver. S keys MERGE podle klíče tabulky, bez keys celé znovusestavení (overwrite).
+
+    Znovusestavení se používá u tabulek z Fabric SQL, které se sestaví jednou z Bronze (silver.md).
+    Opakované spuštění se stejnými vstupy dá stejný výsledek. Vrátí počet zapsaných řádků.
+    """
+    if not target_table.startswith("silver."):
+        raise ValueError("write_silver zapisuje jen do schématu silver.")
+    data = df.to_arrow()
+    existing = open_table(target_table)
+    if keys and existing is not None:
+        predicate = " AND ".join(f"t.{k} = s.{k}" for k in keys)
+        (existing.merge(data, predicate, source_alias="s", target_alias="t")
+            .when_matched_update_all().when_not_matched_insert_all().execute())
+    else:
+        write_deltalake(table_uri(target_table), data, mode="overwrite", schema_mode="overwrite",
+                        storage_options=storage_options())
+    return df.height
+
+
+WATERMARK_SCHEMA = pa.schema([
+    ("target_table", pa.string()),
+    ("watermark", pa.timestamp("us", tz="UTC")),
+    ("run_id", pa.string()),
+    ("updated_at", pa.timestamp("us", tz="UTC")),
+])
+
+
+def get_watermark(target_table: str) -> datetime | None:
+    """Poslední zpracované _ingested_at pro cílovou tabulku z meta.watermarks, nebo None (první běh)."""
+    dt = open_table("meta.watermarks")
+    if dt is None:
+        return None
+    values = dt.to_pyarrow_dataset().to_table(columns=["watermark"], filter=ds.field("target_table") == target_table)
+    return pc.max(values.column(0)).as_py()
+
+
+def set_watermark(target_table: str, watermark: datetime | None, run_id: str) -> None:
+    """Zapíše nový watermark po úspěšném zápisu do Silver. Bez nových řádků (None) nic nezapíše."""
+    if watermark is None:
+        return
+    row = {"target_table": target_table, "watermark": watermark, "run_id": run_id,
+           "updated_at": datetime.now(timezone.utc)}
+    append_table("meta.watermarks", pa.Table.from_pylist([row], schema=WATERMARK_SCHEMA))
+
+# METADATA ********************
+
+# META {
+# META   "language": "python",
+# META   "language_group": "jupyter_python"
+# META }
+
+# MARKDOWN ********************
+
+# ## Export
+#
+# Volající notebook si funkce převezme jedním řádkem `common = globals()["common"]`.
+
+# CELL ********************
+
+common = SimpleNamespace(
+    # společné
+    use_lakehouse=use_lakehouse, lakehouse_path=lakehouse_path, storage_options=storage_options,
+    table_uri=table_uri, open_table=open_table, column_names=column_names, append_table=append_table,
+    start_run=start_run, log_run=log_run, count_status=count_status, safe_error=safe_error, print_error=print_error,
+    # Bronze
+    save_file=save_file, read_file=read_file, download=download, fetch_raw=fetch_raw,
+    csv_to_table=csv_to_table, json_to_table=json_to_table, columns_to_rows=columns_to_rows,
+    bronze_columns=bronze_columns, count_run_rows=count_run_rows, run_max=run_max, write_bronze=write_bronze,
+    # Silver
+    ingested_at_utc=ingested_at_utc, read_bronze=read_bronze, source_timezone=source_timezone, to_utc=to_utc,
+    clean_text=clean_text, to_bool=to_bool, hmac_key=hmac_key, pseudonymize=pseudonymize,
+    apply_dq=apply_dq, write_silver=write_silver, get_watermark=get_watermark, set_watermark=set_watermark,
+)
+
+# METADATA ********************
+
+# META {
+# META   "language": "python",
+# META   "language_group": "jupyter_python"
+# META }
