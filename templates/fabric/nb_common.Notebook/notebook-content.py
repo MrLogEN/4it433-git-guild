@@ -21,6 +21,10 @@
 # common.use_lakehouse(lakehouse)
 # ```
 #
+# Buňka s `%run nb_common` smí obsahovat jen tento jeden řádek: žádný další kód, komentář ani jiný magic příkaz.
+# Jinak Fabric skončí chybou `MagicUsageError: %run cannot run with other code or magic commands`.
+# Řádek `common = globals()["common"]` proto patří až do další buňky.
+#
 # | Část | Funkce |
 # | --- | --- |
 # | Společné | `use_lakehouse`, `start_run`, `log_run`, `count_status`, `safe_error`, `print_error` |

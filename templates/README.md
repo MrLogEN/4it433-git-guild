@@ -39,7 +39,7 @@ Další soubory pro týmové repozitáře (postup zapojení je v [hlavním READM
 
 **Jeden notebook na zdroj** (`nb_ingest_<zdroj>`, Bronze kap. 2). Pro další zdroje (`pid`, `nager`, `csu`, `praha`) zkopírujte bližší vzor a změňte URL, cílovou tabulku a převod odpovědi. Fabric SQL a Azure SQL se nenačítají notebookem, ale Copy jobem. Po každém běhu Copy jobu spusťte `nb_bronze_run_log`.
 
-**Jak notebook převezme funkce z `nb_common`:** Hned za buňkou parametrů je buňka s `%run nb_common`. První řádek kódu je `common = globals()["common"]` a funkce se volají jako `common.write_bronze(...)`. Přes `globals()` je to kvůli ruffu: funkce vložené přes `%run` by jinak hlásil jako nedefinované (F821).
+**Jak notebook převezme funkce z `nb_common`:** Hned za buňkou parametrů je samostatná buňka s `%run nb_common`. Smí obsahovat jen tento jeden řádek: žádný další kód, komentář ani jiný magic příkaz, jinak Fabric skončí chybou `MagicUsageError: %run cannot run with other code or magic commands`. V další buňce je první řádek kódu `common = globals()["common"]` a funkce se volají jako `common.write_bronze(...)`. Přes `globals()` je to kvůli ruffu: funkce vložené přes `%run` by jinak hlásil jako nedefinované (F821).
 
 **Co šablony dodržují:**
 
@@ -52,7 +52,7 @@ Další soubory pro týmové repozitáře (postup zapojení je v [hlavním READM
 
 Použití:
 
-1. Zkopírujte potřebné složky (vždy i `nb_common`) do složky s Fabric položkami ve svém repozitáři, commitněte je do `dev` a ve Fabricu klikněte v Source control na **Update**. Ve Fabricu ověřte, že buňka `%run nb_common` zůstala magic příkazem.
+1. Zkopírujte potřebné složky (vždy i `nb_common`) do složky s Fabric položkami ve svém repozitáři, commitněte je do `dev` a ve Fabricu klikněte v Source control na **Update**. Ve Fabricu ověřte, že buňka `%run nb_common` zůstala magic příkazem a že v ní není nic jiného.
 2. Spusťte `nb_bronze_sources`. Hodnoty označené `doplňte` vyplňte před tím.
 3. Ingest spouštějte jen tak často, jak určuje Bronze kap. 2. Notebooky řádky jen přidávají (append-only), každé spuštění zapíše do Bronze další kopii. Ze stejného důvodu mají pipeline vypnuté opakování (`retry`).
 4. Silver spouštějte až po doběhnutí Bronze. HMAC klíč je v Key Vault, pipeline dostane jen adresu trezoru a název tajemství.
