@@ -1,4 +1,4 @@
-# Standard Bronze
+# Standard Bronze v1
 
 Gilda Bronze 5. 12. 2026
 

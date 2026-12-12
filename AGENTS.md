@@ -34,6 +34,6 @@ Závazná jsou jen pravidla ve složce `standards/` na větvi `main`. Než něco
 ## Při úpravách v tomto repozitáři
 
 - Dokumentaci piš česky, stručně a konkrétně, ve stylu stávajících souborů ve `standards/`.
-- Změna pravidla musí být ve všech místech, která ho používají. Například pravidla commit zpráv jsou v `standards/commit.md`, `templates/README.md`, `templates/commit-message-format.json` (RE2, bez lookaheadu), v `.github/workflows/pr_check.yaml` a ve shrnutí v `templates/AGENTS.md`.
+- Změna pravidla musí být ve všech místech, která ho používají. Například pravidla commit zpráv jsou v `standards/commit.md`, `templates/README.md`, v `.github/workflows/pr_check.yaml` a ve shrnutí v `templates/AGENTS.md`.
 - Reusable workflow volají týmové repozitáře přes tag `@v1`. Změna v `.github/workflows/pr_check.yaml` se k týmům dostane až po posunutí tagu `v1` na nový commit v `main`, pak u všech najednou. Nepřidávej povinné vstupy a nepřejmenovávej existující, rozbilo by to týmům CI. Nekompatibilní změna patří pod nový tag (`v2`). Tag sám neposouvej, to rozhoduje guilda. Job `Výsledek` (`guild / Výsledek`) vyžaduje ruleset v týmových repozitářích: nepřejmenovávej ho a novou kontrolu přidej do jeho `needs` a do tabulky názvů v něm.
 - Do `standards/` a do pokynů pro agenty piš jen pravidla, která guilda schválila. Když si nejsi jistý, jestli je pravidlo domluvené, zeptej se, místo abys ho vymýšlel.
