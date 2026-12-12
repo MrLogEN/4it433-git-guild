@@ -25,7 +25,7 @@
 # | --- | --- |
 # | Společné | `use_lakehouse`, `start_run`, `log_run`, `count_status`, `safe_error`, `print_error` |
 # | Bronze | `fetch_raw`, `save_file`, `write_bronze`, `csv_to_table`, `json_to_table`, `columns_to_rows`, `count_run_rows`, `run_max` |
-# | Silver | `read_bronze`, `source_timezone`, `to_utc`, `clean_text`, `to_bool`, `hmac_key`, `pseudonymize`, `apply_dq`, `write_silver`, `get_watermark`, `set_watermark` |
+# | Silver | `read_bronze`, `source_timezone`, `to_utc`, `clean_text`, `to_bool`, `hmac_key`, `pseudonymize`, `apply_dq`, `latest_per_key`, `write_silver`, `get_watermark`, `set_watermark` |
 #
 # Do `meta.run_log` se nikdy nezapisuje text výjimky, jen výstup `safe_error()`: typ chyby, u HTTP stavový kód,
 # u databáze SQLSTATE a funkce, kde chyba vznikla. Celá chyba jde jen do výstupu buňky přes `print_error()`.
@@ -431,7 +431,8 @@ def ingested_at_utc(column: str = "_ingested_at") -> pl.Expr:
 def read_bronze(table: str, since: datetime | None = None) -> pl.DataFrame:
     """Bronze tabulka jako polars DataFrame: názvy sloupců malými písmeny, _ingested_at jako timestamp v UTC.
 
-    since je watermark z get_watermark(): čtou se jen řádky s _ingested_at >= since, duplicity odstraní MERGE.
+    since je watermark z get_watermark(): čtou se jen řádky s _ingested_at >= since. Řádky z hranice se tak
+    načtou znovu, write_silver(..., keys=...) z nich nechá jeden řádek na klíč.
     """
     names = column_names(table)
     if not names:
@@ -553,14 +554,39 @@ def apply_dq(df: pl.DataFrame, target_table: str, run_id: str, key_columns: list
     return clean.drop(list(flags.values())), df.height - clean.height
 
 
+NESTED_TYPES = (pl.List, pl.Array, pl.Struct, pl.Object)
+
+
+def latest_per_key(df: pl.DataFrame, keys: list[str]) -> pl.DataFrame:
+    """Jeden řádek na klíč: vyhrává řádek s nejnovějším _ingested_at.
+
+    Bronze drží po dvou načteních dvě verze téhož klíče (Bronze kap. 2.1), MERGE je sám neodstraní.
+    Při shodě _ingested_at rozhodne _run_id a pak ostatní sloupce, takže výsledek nezávisí na pořadí řádků.
+    Řádky s chybějícím klíčem se neslučují, patří na ně DQ pravidlo.
+    """
+    first = [c for c in ("_ingested_at", "_run_id") if c in df.columns]
+    rest = [c for c, dtype in df.schema.items() if c not in first and not isinstance(dtype, NESTED_TYPES)]
+    has_key = pl.all_horizontal(pl.col(k).is_not_null() for k in keys)
+    newest = (df.filter(has_key).sort(first + rest, descending=True, nulls_last=True)
+              .unique(subset=keys, keep="first", maintain_order=True))
+    return pl.concat([newest, df.filter(~has_key)])
+
+
 def write_silver(df: pl.DataFrame, target_table: str, keys: list[str] | None = None) -> int:
     """Zápis do Silver. S keys MERGE podle klíče tabulky, bez keys celé znovusestavení (overwrite).
 
-    Znovusestavení se používá u tabulek z Fabric SQL, které se sestaví jednou z Bronze (silver.md).
+    S keys se před zápisem nechá jeden řádek na klíč, ten s nejnovějším _ingested_at (latest_per_key).
+    Platí to pro první zápis i pro MERGE: MERGE se dvěma zdrojovými řádky na jeden klíč skončí chybou.
+    Znovusestavení bez keys se používá u tabulek z Fabric SQL, které se sestaví jednou z Bronze (silver.md).
     Opakované spuštění se stejnými vstupy dá stejný výsledek. Vrátí počet zapsaných řádků.
     """
     if not target_table.startswith("silver."):
         raise ValueError("write_silver zapisuje jen do schématu silver.")
+    if keys:
+        rows_in = df.height
+        df = latest_per_key(df, keys)
+        if df.height != rows_in:
+            print(f"{target_table}: {rows_in - df.height} starších verzí téhož klíče se nezapisuje")
     data = df.to_arrow()
     existing = open_table(target_table)
     if keys and existing is not None:
@@ -625,7 +651,8 @@ common = SimpleNamespace(
     # Silver
     ingested_at_utc=ingested_at_utc, read_bronze=read_bronze, source_timezone=source_timezone, to_utc=to_utc,
     clean_text=clean_text, to_bool=to_bool, hmac_key=hmac_key, pseudonymize=pseudonymize,
-    apply_dq=apply_dq, write_silver=write_silver, get_watermark=get_watermark, set_watermark=set_watermark,
+    apply_dq=apply_dq, latest_per_key=latest_per_key, write_silver=write_silver,
+    get_watermark=get_watermark, set_watermark=set_watermark,
 )
 
 # METADATA ********************

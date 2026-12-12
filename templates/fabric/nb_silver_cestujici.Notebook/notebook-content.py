@@ -18,6 +18,8 @@
 #
 # 1. Načte `bronze.cestujici`. Tabulka je z Fabric SQL, takže se Silver sestaví celá znovu, bez MERGE a historizace.
 #    U tabulek z Azure SQL se čte od watermarku (`get_watermark`) a zapisuje přes MERGE (`write_silver(..., keys=...)`).
+#    Bronze tam má po dvou načteních dvě verze téhož klíče. MERGE je sám neodstraní, `write_silver` proto před
+#    zápisem nechá jeden řádek na klíč, ten s nejnovějším `_ingested_at`.
 # 2. Ověří, že každý sloupec má metodu z klasifikace (`templates/classification_cestujici.yml`). Sloupec bez metody
 #    ukončí běh chybou (governance, pravidlo 4).
 # 3. Vyčistí text a převede čas ze zóny zdroje (`meta.sources`) do UTC.
