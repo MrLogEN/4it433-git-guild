@@ -22,7 +22,8 @@
 # - Hodnoty CSV se ukládají jako text beze změny, názvy sloupců jen malými písmeny.
 # - Za každou tabulku jeden řádek v `meta.run_log`. Když některá tabulka selže, notebook na konci skončí chybou.
 #
-# Stejný vzor platí pro seznam zastávek PID (`nb_ingest_pid`, `_snapshot_date`, stáhnout ve stejný den jako první GTFS).
+# Stejný vzor platí pro seznam zastávek PID (`nb_ingest_pid`, také se `_snapshot_date`). Podle Bronze v2 se stahuje
+# dvakrát jako GTFS, ze dvou snímků Silver staví SCD2.
 # Žádné smyčky s čekáním. Po práci zastavte session.
 
 # CELL ********************
