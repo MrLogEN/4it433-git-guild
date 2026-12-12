@@ -114,10 +114,14 @@ try:
 
     # Ochrana podle klasifikace
     key = common.hmac_key(key_vault_url, hmac_secret_name)
+    # Datum narození je v Bronze podle zdroje text nebo datum. Nepřevoditelná hodnota dá null.
+    birthdate = pl.col("person_birthdate")
+    if df.schema["person_birthdate"] == pl.String:
+        birthdate = birthdate.str.slice(0, 10).str.to_date("%Y-%m-%d", strict=False)
     df = df.with_columns(
         common.pseudonymize("person_sk", "passenger", key, "passenger_key"),
         common.pseudonymize("document_id", "document", key, "document_key"),
-        pl.col("person_birthdate").cast(pl.Date, strict=False).dt.year().alias("birth_year"),
+        birthdate.cast(pl.Date, strict=False).dt.year().alias("birth_year"),
         # Doplňte odvození městské části z adresy, např. podle bronze.praha_districts.
         pl.lit(None, pl.String).alias("city_district"),
     )
