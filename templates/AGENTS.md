@@ -19,11 +19,13 @@ Závazná pravidla práce s Gitem a GitHubem určuje guilda Git, CI/CD a governa
 - **Větve:** `main` je schválený stav, `dev` pracovní a je napojený na workspace DEV ve Fabricu. Do `main` se nikdy necommituje přímo, jen přes PR z `dev`, který schvaluje jiný člen týmu než autor. Větší úpravy dokumentace a CI jdou přes krátkodobou větev `docs/<popis>` nebo `ci/<popis>` z `dev` a PR zpět do `dev`. Historii `main` nikdy nepřepisuj. Historii `dev` přepiš jen při opravě zpráv commitů podle [postupu v modelu větví](https://github.com/MrLogEN/4it433-git-guild/blob/main/standards/model_vetvi.md#oprava-zprávy-commitu-v-dev) a jen na výslovný pokyn uživatele.
 - **Fabric položky** jsou ve složce `fabric/` a commitují se z Fabricu přes panel Source control rovnou do `dev`, bez PR. Před commitem se ve Fabricu klikne na **Update**.
 - **Pojmenování:** vše `snake_case`, malými písmeny, bez diakritiky.
-    - položky: `lh_team_<číslo>`, `nb_<vrstva>_<zdroj nebo tabulka>`, `pl_<účel>`, `cj_<zdroj>`, `env_<účel>`; vrstva je `ingest`, `bronze`, `silver`, `dq`, `gov` nebo `explore`
+    - položky: `lh_team_<číslo>`, `pl_<účel>`, `cj_<zdroj>`, `env_<účel>`; notebooky pro `silver`, `dq` a `gov` mají formát `nb_<vrstva>_<zdroj nebo tabulka>`
+    - notebooky pro ingest do Bronze: `nb_ingest_<zdroj>` (`nb_ingest_gtfs`); ostatní notebooky Bronze: `nb_bronze_<účel>` (`nb_bronze_run_log`, `nb_bronze_migrace`)
     - průzkum dat jen v `nb_explore_*`; ty se nespouštějí z pipeline ani podle plánu a automaticky spouštěné notebooky průzkumný kód neobsahují
     - tabulky: jen ve schématech `bronze`, `silver`, `meta`, bez prefixu vrstvy v názvu (`bronze.cestujici`); karanténa ve schématu své vrstvy s prefixem `quarantine_` (`silver.quarantine_cestujici`)
+    - prefixy `map_` (mapování) a `ref_` (číselníky) jen ve schématu `silver` podle [standardu Silver](https://github.com/MrLogEN/4it433-git-guild/blob/main/standards/silver.md#pojmenov%C3%A1n%C3%AD-dopln%C4%9Bk)
     - průzkumné notebooky se commitují s oblastí `explore`
-    - technické sloupce: `_source`, `_ingested_at`, `_run_id` (Bronze), `_valid_from`, `_valid_to`, `_is_current`, `_dq_issues` (Silver)
+    - technické sloupce: `_source`, `_run_id`, `_ingested_at` (v Bronze text ISO 8601 v UTC, v Silver timestamp v UTC), `_valid_from`, `_valid_to`, `_is_current`, `_dq_issues` (Silver)
 - **V kódu nejsou tokeny, hesla ani klíče** a **v repozitáři nejsou data** (parquet, CSV, výstupy).
 
 ## Kontroly v CI

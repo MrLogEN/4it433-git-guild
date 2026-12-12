@@ -43,10 +43,14 @@ import json
 import re
 import struct
 import unicodedata
+import urllib.parse
 import uuid
 import zipfile
 from datetime import datetime, time, timezone
 from decimal import Decimal
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from urllib.parse import unquote, urlsplit
 
 import pyarrow as pa
 import requests
@@ -66,6 +70,7 @@ source_type = "sql"  # sql | api | file
 source_code = "sql4it433"  # kód zdroje podle konvence pojmenování
 run_id = ""  # ID běhu z pipeline, prázdné = vygeneruje se nové
 pipeline_run_id = ""  # @pipeline().RunId, prázdné = ruční spuštění
+http_headers = "{}"  # JSON konfigurace hlaviček pro API nebo soubor, bez tajných hodnot
 
 # source_type = "sql"
 sql_server = ""  # např. sqlsrv4it433.database.windows.net
@@ -200,14 +205,28 @@ def cached(key: str, load):
     return _cache[key]
 
 
-def save_raw(content: bytes, filename: str) -> None:
-    """Surová data do Files/<kód zdroje>/<YYYY-MM-DD>/."""
-    folder = f"{LAKEHOUSE_PATH}/Files/{source_code}/{run_date.isoformat()}"
-    local = f"/tmp/{uuid.uuid4().hex}"
-    with open(local, "wb") as f:
-        f.write(content)
-    notebookutils.fs.mkdirs(folder)
-    notebookutils.fs.cp(f"file:{local}", f"{folder}/{ingested_at:%H%M%S}_{filename}")
+def save_raw(content: bytes, folder: str, path: str) -> bool:
+    """Publikuje až celý soubor a nepřepíše soubor uložený jiným během."""
+    fs = notebookutils.fs
+    fs.mkdirs(folder)
+    staged = f"{folder}/.raw-{uuid.uuid4().hex}.tmp"
+    with TemporaryDirectory() as temp_dir:
+        local = Path(temp_dir) / "raw"
+        local.write_bytes(content)
+        try:
+            if not fs.cp(local.as_uri(), staged):
+                raise OSError("Nepodařilo se nahrát raw soubor do OneLake.")
+            if fs.mv(staged, path, False, False):
+                return True
+        except Exception:
+            if not fs.exists(path):
+                raise
+        finally:
+            if fs.exists(staged):
+                fs.rm(staged)
+    if not fs.exists(path):
+        raise OSError("Nepodařilo se uložit raw soubor do cílové cesty.")
+    return False
 
 
 def sql_connection():
@@ -237,6 +256,35 @@ def sql_column(values: list, description: tuple) -> pa.Array:
     return safe_array(values)
 
 
+def request_headers(url: str) -> tuple[dict[str, str], bool]:
+    config = json.loads(http_headers or "{}")
+    if not isinstance(config, dict) or config.keys() - {"headers", "key_vault_url", "secrets"}:
+        raise ValueError("http_headers musí být JSON objekt s klíči headers, key_vault_url nebo secrets.")
+    headers = config.get("headers", {})
+    secrets = config.get("secrets", {})
+    for values in (headers, secrets):
+        if not isinstance(values, dict) or not all(isinstance(value, str) for value in values.values()):
+            raise ValueError("headers a secrets musí mapovat názvy hlaviček na text.")
+    names = [name.lower() for name in [*headers, *secrets]]
+    if len(set(names)) != len(names):
+        raise ValueError("Názvy HTTP hlaviček se nesmějí opakovat ani s jinou velikostí písmen.")
+    if secrets:
+        vault_url = config.get("key_vault_url")
+        if not isinstance(vault_url, str) or urllib.parse.urlsplit(vault_url).scheme != "https":
+            raise ValueError("Pro tajné hlavičky je potřeba HTTPS adresa Key Vault v key_vault_url.")
+        if urllib.parse.urlsplit(url).scheme != "https":
+            raise ValueError("Tajné hlavičky lze posílat jen na HTTPS adresu.")
+        for name, secret in secrets.items():
+            headers[name] = notebookutils.credentials.getSecret(vault_url, secret)
+    for name, value in headers.items():
+        try:
+            requests.utils.check_header_validity((name, value))
+            value.encode("latin-1")
+        except (requests.exceptions.InvalidHeader, UnicodeEncodeError):
+            raise ValueError("Neplatný název nebo hodnota HTTP hlavičky.") from None
+    return headers, bool(secrets)
+
+
 def read_sql(table: str) -> pa.Table:
     if not (sql_server and sql_database):
         raise ValueError("Chybí parametr sql_server nebo sql_database.")
@@ -251,27 +299,56 @@ def read_sql(table: str) -> pa.Table:
     return pa.table({d[0]: sql_column(list(c), d) for d, c in zip(cursor.description, columns, strict=True)})
 
 
-def download(url: str) -> tuple:
+def download(url: str, folder: str, path: str) -> tuple[bytes, datetime] | None:
     """Stáhne URL jednou za běh, uloží surová data do Files a vrátí (obsah, čas odpovědi)."""
-    response = requests.get(url, timeout=300)
+    headers, has_secrets = request_headers(url)
+    response = requests.get(url, headers=headers, timeout=300, allow_redirects=not has_secrets)
+    if has_secrets and response.is_redirect:
+        raise ValueError("Pro stahování s tajnou hlavičkou použijte cílové URL bez přesměrování.")
     observed_at = datetime.now(timezone.utc)
     response.raise_for_status()
-    filename = url.split("?")[0].rstrip("/").split("/")[-1] or "odpoved"
-    save_raw(response.content, filename if "." in filename else f"{filename}.json")
-    return response.content, observed_at
+    if save_raw(response.content, folder, path):
+        return response.content, observed_at
+    return None
+
+
+def load_raw(url: str) -> tuple:
+    """Přečte dnešní raw soubor nebo stáhne a uloží původní obsah."""
+    filename = unquote(urlsplit(url).path.rstrip("/").rsplit("/", 1)[-1]) or "odpoved"
+    if filename in {".", ".."} or "/" in filename or "\\" in filename:
+        raise ValueError("URL neobsahuje platný název raw souboru.")
+    if source_type == "api" and "." not in filename:
+        filename += ".json"
+    folder = f"{LAKEHOUSE_PATH}/Files/raw/{source_code}/{run_date.isoformat()}"
+    path = f"{folder}/{filename}"
+    fs = notebookutils.fs
+    if not fs.exists(path):
+        downloaded = download(url, folder, path)
+        if downloaded is not None:
+            return downloaded
+
+    with TemporaryDirectory() as temp_dir:
+        local = Path(temp_dir) / "raw"
+        if not fs.cp(path, local.as_uri()):
+            raise OSError("Nepodařilo se načíst uložený raw soubor z OneLake.")
+        content = local.read_bytes()
+    file_info = next((info for info in fs.ls(folder) if info.name == filename), None)
+    modified_at = getattr(file_info, "modifyTime", None)
+    observed_at = datetime.fromtimestamp(modified_at / 1000, timezone.utc) if modified_at else None
+    return content, observed_at
 
 
 def read_api() -> tuple:
     if not (api_url and target_table):
         raise ValueError("Chybí parametr api_url nebo target_table.")
-    content, observed_at = cached(api_url, lambda: download(api_url))
+    content, observed_at = cached(api_url, lambda: load_raw(api_url))
     return records_to_table(records_from_json(json.loads(content), json_path)), observed_at
 
 
 def read_file(member: str) -> pa.Table:
     if not file_url:
         raise ValueError("Chybí parametr file_url.")
-    content, _ = cached(file_url, lambda: download(file_url))
+    content, _ = cached(file_url, lambda: load_raw(file_url))
     if zipfile.is_zipfile(io.BytesIO(content)):
         with zipfile.ZipFile(io.BytesIO(content)) as archive:
             return csv_to_table(archive.read(member))
@@ -316,7 +393,7 @@ def add_technical_columns(tbl: pa.Table, source: str, extra: dict) -> pa.Table:
     tbl = tbl.rename_columns(names)
     n = tbl.num_rows
     tbl = tbl.append_column("_source", pa.array([source] * n, pa.string()))
-    tbl = tbl.append_column("_ingested_at", pa.array([ingested_at] * n, pa.timestamp("us", tz="UTC")))
+    tbl = tbl.append_column("_ingested_at", pa.array([ingested_at.isoformat()] * n, pa.string()))
     tbl = tbl.append_column("_run_id", pa.array([run_id] * n, pa.string()))
     if "_snapshot_date" in extra:
         tbl = tbl.append_column("_snapshot_date", pa.array([extra["_snapshot_date"]] * n, pa.date32()))

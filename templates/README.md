@@ -25,27 +25,51 @@ Další soubory pro týmové repozitáře (postup zapojení je v [hlavním READM
 
 Jeden notebook pro všechny Bronze ingesty. Co a odkud načte, určují jen parametry z pipeline, kód se nemění. Ukazuje technické sloupce, zápis jen přidáním a zápis do `meta.run_log` při úspěchu i chybě.
 
+Notebook stejně jako Copy job zapisuje `_ingested_at` jako text ISO 8601 v UTC. Před dalším appendem do existující Bronze tabulky s typem `timestamp` je potřeba tento sloupec převést na text.
+
 | Položka | Co dělá |
 | --- | --- |
 | [`nb_bronze_ingest`](fabric/nb_bronze_ingest.Notebook/notebook-content.py) | Python notebook bez Sparku. Načte zdroj podle `source_type`, převede názvy sloupců na `snake_case`, přidá `_source`, `_ingested_at`, `_run_id`, zapíše data do `bronze` a za každou cílovou tabulku řádek do `meta.run_log`. Když některá tabulka selže, skončí chybou. |
 | [`pl_bronze_ingest`](fabric/pl_bronze_ingest.DataPipeline/pipeline-content.json) | Pipeline s parametry pro všechny typy zdrojů. Spustí notebook a předá mu je spolu s `run_id` a `pipeline_run_id` (`@pipeline().RunId`). |
+
+**HTTP hlavičky pro API a soubory:** Volitelný parametr `http_headers` je JSON text pro `api_url` i `file_url`. Bez hlaviček stačí výchozí `{}`.
+
+```json
+{
+  "headers": {"Accept": "application/json"},
+  "key_vault_url": "https://<nazev>.vault.azure.net/",
+  "secrets": {"X-Api-Key": "nazev-tajemstvi"}
+}
+```
+
+Do `headers` patří jen veřejné hodnoty. `secrets` mapuje název hlavičky na název tajemství v Azure Key Vault. Notebook hodnotu načte přes `notebookutils.credentials.getSecret` pod identitou běhu, která musí mít přístup k tajemství. Pro tajné hlavičky zadejte přímo cílové HTTPS URL bez přesměrování.
 
 Parametry podle typu zdroje:
 
 | `source_type` | Parametry | Cílová tabulka | Navíc |
 | --- | --- | --- | --- |
 | `sql` | `sql_server`, `sql_database`, `sql_schema`, `source_tables` (čárkami oddělené), volitelně `sql_where` | `bronze.<tabulka>` | `sql_where` slouží k načtení velké tabulky po částech |
-| `api` | `api_url`, `target_table`, volitelně `json_path` (cesta k seznamu záznamů v odpovědi, např. `hourly`) | `bronze.<source_code>_<target_table>` | surová odpověď ve `Files/`, sloupec `_observed_at` |
-| `file` | `file_url`, `file_members` (soubory ze ZIPu) nebo `target_table`, `csv_separator`, `csv_encoding` | `bronze.<source_code>_<soubor>` | surový soubor ve `Files/`, sloupec `_snapshot_date` |
+| `api` | `api_url`, `target_table`, volitelně `json_path` (cesta k seznamu záznamů v odpovědi, např. `hourly`) | `bronze.<source_code>_<target_table>` | surová odpověď ve `Files/raw/`, sloupec `_observed_at` |
+| `file` | `file_url`, `file_members` (soubory ze ZIPu) nebo `target_table`, `csv_separator`, `csv_encoding` | `bronze.<source_code>_<soubor>` | surový soubor ve `Files/raw/`, sloupec `_snapshot_date` |
 
-Společné parametry jsou `lakehouse` (název lakehouse) a `source_code` (kód zdroje, jde do názvu tabulky a do `_source`). Surové soubory se ukládají do `Files/<source_code>/<YYYY-MM-DD>/`.
+Společné parametry jsou `lakehouse` (název lakehouse) a `source_code` (kód zdroje, jde do názvu tabulky a do `_source`). Surové soubory se ukládají do `Files/raw/<source_code>/<YYYY-MM-DD>/<původní_název>` podle data běhu v UTC. Pokud už soubor na této cestě existuje, notebook ho použije bez nového stahování. Pro API bez přípony se doplní `.json`.
+
+U znovu použité odpovědi API je `_observed_at` čas poslední změny raw souboru v OneLake, případně `null`, pokud není dostupný.
 
 Použití:
 
 1. Zkopírujte obě složky do složky s Fabric položkami ve svém repozitáři, commitněte je do `dev` a ve Fabricu klikněte v Source control na **Update**.
 2. Pro každý zdroj vytvořte vlastní pipeline (nebo aktivitu) s jeho hodnotami parametrů. Notebook se nemění.
-3. Přihlášení jen přes token z `notebookutils`, žádné heslo ani klíč v parametrech nebo v kódu.
+3. SQL používá token z `notebookutils`. Tajné hodnoty pro API a soubory nastavte přes Key Vault.
 4. Notebook řádky jen přidává (append-only), takže každé spuštění zapíše do Bronze další kopii. Pipeline proto spouštějte jen tak často, jak určují pravidla lektorů: Fabric SQL jednou, Azure SQL dvakrát, velké tabulky po částech přes `sql_where` a každou část jednou. Ze stejného důvodu má pipeline vypnuté opakování (`retry`).
+
+#### Ruční opakování ingestu
+
+Automatický retry zůstává vypnutý (`retry: 0`) i u plánovaných běhů.
+
+1. Po skončení neúspěšného běhu najděte jeho `_run_id` a všechny cílové tabulky podle parametrů běhu a `meta.run_log`. U Copy jobu použijte ID z historie běhů a doplňte `FAILED` do logu, pokud záznam chybí.
+2. Z každé dotčené Bronze tabulky smažte pouze řádky s `_run_id` původního běhu, včetně tabulek se stavem `SUCCESS`. V Python notebooku použijte `DeltaTable.delete` s podmínkou `_run_id = '<ID původního běhu>'`. Ověřte, že tento běh v cílových tabulkách nezanechal řádky. Záznamy v `meta.run_log` nemažte.
+3. Ručně spusťte celý ingest se stejnými parametry zdroje (včetně případného `sql_where`) a novým `_run_id`. Pro soubory a API se použije datum nového běhu v UTC, nikoli soubor z předchozího dne.
 
 ### Formát zpráv commitů
 

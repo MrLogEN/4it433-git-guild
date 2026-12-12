@@ -53,7 +53,7 @@ Co tu není předepsané, je volba týmu a tým ji zapíše do svého README.
 Týká se týmů, které mají Fabric SQL načtené v jiném tvaru (`dbo.bronze_*`, sloupec `_loaded_at`, bez `_source` a `_run_id`). Zdroj se znovu nečte. Jeden notebook (`nb_bronze_migrace`), spuštěný jednou:
 
 1. **Záloha:** stávající tabulky se uloží jako Parquet do `Files/raw/fabric_sql/<YYYY-MM-DD původního načtení>/<tabulka>.parquet`. Záloha ve Files zůstává i po převodu.
-2. **Převod:** z každé tabulky vznikne `bronze.<tabulka>`. Data beze změny, technické sloupce: `_source = fabric_sql`, `_ingested_at` = **původní `_loaded_at`** převedený na timestamp UTC (říká, kdy data opravdu přišla ze zdroje), `_run_id` = ID převodního běhu. Sloupec `_loaded_at` v nové tabulce není.
+2. **Převod:** z každé tabulky vznikne `bronze.<tabulka>`. Data beze změny, technické sloupce: `_source = fabric_sql`, `_ingested_at` = **původní `_loaded_at`** převedený na text ISO 8601 v UTC (říká, kdy data opravdu přišla ze zdroje), `_run_id` = ID převodního běhu. Sloupec `_loaded_at` v nové tabulce není.
 3. **Kontrola:** počet řádků každé nové tabulky se porovná se starou a výsledek se zapíše do `meta.run_log` (`rows_source` = stará tabulka, `rows_written` = nová).
 4. **Úklid:** staré tabulky v `dbo` se smažou **až po úspěšné kontrole všech tabulek**.
 
@@ -85,15 +85,17 @@ Vše podle konvence gildy Git. Tabulka níže jen ukazuje, jak ji Bronze použí
 | Sloupec | Typ | Kde | Obsah |
 | --- | --- | --- | --- |
 | `_source` | string | všude | kód zdroje (viz kap. 3) |
-| `_ingested_at` | timestamp (UTC) | všude | čas načtení. V notebooku začátek běhu, stejný pro všechny tabulky běhu. U Copy jobu audit sloupec „Data extraction time“ (Copy job ho ukládá jako text ISO 8601 v UTC, na timestamp ho převede Silver). |
+| `_ingested_at` | string (ISO 8601, UTC) | všude | čas načtení. V notebooku začátek běhu, stejný pro všechny tabulky běhu. U Copy jobu audit sloupec „Data extraction time“. Na timestamp se převádí až v Silver. |
 | `_run_id` | string (UUID) | všude | ID běhu. U Copy jobu audit sloupec „Copy job run ID“. U notebooku z pipeline (`@pipeline().RunId`), při ručním spuštění `uuid4()`. |
 | `_snapshot_date` | date | GTFS, seznam zastávek PID | datum stažení snímku (slidy vyučující; v konvenci gildy Git zatím chybí, kap. 10) |
 
 `_observed_at` se nepoužívá, protože jediný zdroj, kterého se týkal, bylo Golemio.
 
+Pokud už má existující Bronze tabulka `_ingested_at` typu `timestamp`, před dalším appendem se tento sloupec převede na text ISO 8601 v UTC.
+
 U Copy jobu se technické sloupce přidají jako **audit columns** v nastavení Copy jobu (`_ingested_at` = Data extraction time, `_run_id` = Copy job run ID, `_source` jako konstanta). Co Copy job neumí, doplní hned po načtení notebook (bez nového čtení zdroje).
 
-Ručně spuštěný běh se při selhání spustí znovu ručně. Neúspěšný běh se zapíše do `meta.run_log` se stavem `FAILED`. Pokud stihl něco zapsat, před opakováním se jeho řádky smažou podle `_run_id`, aby append nevytvořil duplicity.
+Neúspěšný ingest, včetně plánovaného běhu, se opakuje jen ručně; automatický retry je vypnutý. Selhání se zapíše do `meta.run_log` se stavem `FAILED`. Před opakováním se ze všech dotčených Bronze tabulek smažou řádky původního běhu podle `_run_id`, i z tabulek, jejichž zápis skončil úspěšně. Potom se zopakuje celý běh s novým `_run_id`. Původní záznamy v `meta.run_log` zůstanou. U souborů a API se použije datum nového běhu. Viz [ruční postup](../../templates/README.md#ruční-opakování-ingestu).
 
 **Údržba:** po velkém načtení (APP_EVENT, TICKET_SALE) se sloučí malé soubory (`DeltaTable(...).optimize.compact()` v Python notebooku). Jinak údržba není potřeba.
 

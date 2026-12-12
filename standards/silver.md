@@ -31,18 +31,18 @@ Přípony sloupců navíc k `pojmenovani_tabulek.md`:
 |---|---|---|---|
 | `_source` | string | všechny | převzato z Bronze |
 | `_run_id` | string (UUID) | všechny | běh, který řádek zapsal do Bronze, převzato |
-| `_ingested_at` | timestamp (UTC) | všechny | čas zápisu do Bronze, převzato |
+| `_ingested_at` | timestamp (UTC) | všechny | čas načtení do Bronze; text ISO 8601 z Bronze se převede na timestamp v UTC |
 | `_dq_issues` | string | všechny | kódy porušených DQ pravidel oddělené `;`, `null` = bez nálezu |
 | `_valid_from`, `_valid_to`, `_is_current` | timestamp, timestamp, boolean | `_hist` | období platnosti verze |
 | `_tz_verified` | boolean | zdroje s neověřenou zónou | `false`, dokud není zóna zdroje ověřená |
 
-U starých dat bez `_ingested_at` (Bronze týmu 09 má jen `_loaded_at`) se hodnota odvodí z `_loaded_at`.
+U starých dat bez `_ingested_at` (Bronze týmu 09 má jen `_loaded_at`) se stejný převod do UTC použije na `_loaded_at`. Existující timestamp v UTC se převezme přímo.
 
 ## Notebook a běh
 
 * Python notebook bez Sparku. Data se zpracovávají v `polars` nebo `duckdb`, Delta tabulky se zapisují přes `deltalake`. Knihovny jsou v prostředí `env_python`, neinstalují se v notebooku.
 * Silver čte jen z `bronze.*` a `Files/`. Ke zdroji se nikdy nepřipojuje.
-* Přírůstkově se čte podle `_ingested_at` s watermarkem v `meta.watermarks` (podmínka `>=`, duplicity odstraní MERGE).
+* Přírůstkově se čte podle `_ingested_at` s watermarkem v `meta.watermarks`. Hodnota z Bronze (nebo náhradní `_loaded_at`) se převede na timestamp v UTC před porovnáním `>=`; duplicity odstraní MERGE.
 * Zápis přes MERGE podle klíče tabulky. Klíč odpovídá zrnitosti: entita, u `_hist` entita a `_valid_from`, u `_snap` entita a datum snímku.
 * Opakované spuštění se stejnými vstupy nesmí změnit výsledek.
 * Silver musí jít kdykoli celý znovu sestavit z Bronze. Data v Silver se ručně neupravují.
