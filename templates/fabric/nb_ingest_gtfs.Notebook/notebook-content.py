@@ -22,7 +22,8 @@
 # - Hodnoty CSV se ukládají jako text beze změny, názvy sloupců jen malými písmeny.
 # - Za každou tabulku jeden řádek v `meta.run_log`. Když některá tabulka selže, notebook na konci skončí chybou.
 #
-# Stejný vzor platí pro seznam zastávek PID (`nb_ingest_pid`, `_snapshot_date`, stáhnout ve stejný den jako první GTFS).
+# Stejný vzor platí pro seznam zastávek PID (`nb_ingest_pid`, také se `_snapshot_date`). Podle Bronze v2 se stahuje
+# dvakrát jako GTFS, ze dvou snímků Silver staví SCD2.
 # Žádné smyčky s čekáním. Po práci zastavte session.
 
 # CELL ********************
@@ -89,9 +90,10 @@ try:
 except Exception as e:
     # Bez staženého ZIPu selžou všechny tabulky, do logu jde řádek za každou.
     for member, target in MEMBERS.items():
-        common.log_run(**new_log(member, target), error=common.safe_error(e))
+        common.log_run(**new_log(member, target), error_message=common.safe_error(e))
     common.print_error(e, URL)
-    raise
+    # Nová výjimka jen s bezpečným textem. Samotné raise by text původní chyby vypsalo do výstupu buňky.
+    raise RuntimeError(common.safe_error(e)) from None
 
 failed = []
 for member, target in MEMBERS.items():
@@ -103,7 +105,7 @@ for member, target in MEMBERS.items():
             tbl, target, SOURCE, run_id, ingested_at, snapshot_date=run_date)
         log["status"] = common.count_status(log["rows_source"], log["rows_written"])
     except Exception as e:
-        log["error"] = common.safe_error(e)
+        log["error_message"] = common.safe_error(e)
         common.print_error(e, target)
         failed.append(target)
     finally:

@@ -21,10 +21,14 @@
 # 1. **Záloha:** uloží ji beze změny jako Parquet do `Files/raw/fabric_sql/<YYYY-MM-DD původního načtení>/<tabulka>.parquet`.
 # 2. **Převod:** zapíše `bronze.<tabulka>`: data beze změny, `_source = fabric_sql`, `_ingested_at` = původní `_loaded_at`
 #    jako text ISO 8601 v UTC, `_run_id` = ID tohoto běhu. Sloupec `_loaded_at` v nové tabulce není.
-#    Když cílová tabulka už existuje, převod tabulky selže a nic nepřepíše.
+#    Cílovou tabulku s jiným obsahem nepřepíše, převod té tabulky selže.
 # 3. **Kontrola:** porovná počet řádků staré a nové tabulky a zapíše výsledek do `meta.run_log`.
 # 4. **Úklid:** staré tabulky smaže, **jen když kontrola prošla u všech tabulek** a `drop_old_tables = True`.
 #    Záloha ve `Files` zůstává.
+#
+# **Opakování po chybě:** opravte příčinu a notebook spusťte znovu. Tabulky, které už dřívější běh převedl celé
+# (stejný počet řádků, jedno `_run_id`), se přeskočí a počítají se jako hotové. Prázdná cílová tabulka (po smazání
+# řádků podle `_run_id`) se naplní znovu.
 
 # CELL ********************
 
@@ -82,14 +86,21 @@ if not old_tables:
 
 
 def loaded_at_utc(column: pa.ChunkedArray) -> pa.ChunkedArray:
-    """Starý _loaded_at jako timestamp v UTC."""
+    """Starý _loaded_at jako timestamp v UTC.
+
+    Text ISO 8601 s offsetem (nebo Z) se převede podle offsetu. Text bez zóny a timestamp bez zóny se berou
+    jako čas v loaded_at_timezone. Text, kde má offset jen část hodnot, skončí chybou.
+    """
     if pa.types.is_string(column.type) or pa.types.is_large_string(column.type):
-        column = pc.strptime(pc.utf8_slice_codeunits(column, 0, 19), format="%Y-%m-%dT%H:%M:%S", unit="us")
+        try:
+            column = column.cast(pa.timestamp("ns", tz="UTC"))  # všechny hodnoty s offsetem
+        except pa.ArrowInvalid:
+            column = column.cast(pa.timestamp("ns"))  # všechny hodnoty bez zóny
     if not pa.types.is_timestamp(column.type):
         raise TypeError("_loaded_at není timestamp ani text ISO 8601.")
     if column.type.tz is None:
         column = pc.assume_timezone(column, loaded_at_timezone)
-    return column.cast(pa.timestamp("us", tz="UTC"))
+    return column.cast(pa.timestamp("us", tz="UTC"), safe=False)  # zlomky pod mikrosekundu se oříznou
 
 
 def to_parquet(tbl: pa.Table) -> bytes:
@@ -104,11 +115,19 @@ for old_name in old_tables:
     target = f"bronze.{table}"
     log = {"run_id": run_id, "source_id": f"{SOURCE}.{table}", "target_table": target,
            "started_at": started_at, "status": "FAILED", "schema_changed": False}
+    done = False  # tabulku už celou převedl dřívější běh
     try:
-        if common.open_table(target) is not None:
-            raise FileExistsError("Cílová tabulka už existuje, převod ji nepřepíše.")
         old = DeltaTable(f"{old_root}/{old_name}", storage_options=common.storage_options()).to_pyarrow_table()
         log["rows_source"] = old.num_rows
+        existing = common.open_table(target)
+        if existing is not None:
+            migrated = existing.to_pyarrow_dataset().to_table(columns=["_run_id"]).column(0)
+            done = 0 < len(migrated) == old.num_rows and len(pc.unique(migrated)) == 1
+            if done:
+                print(f"{old_folder}/{old_name} -> {target}: už převedeno dřívějším během, {len(migrated)} řádků")
+                continue
+            if len(migrated):
+                raise FileExistsError("Cílová tabulka už existuje s jiným obsahem, převod ji nepřepíše.")
         loaded_at = loaded_at_utc(old.column("_loaded_at"))
 
         # 1. Záloha beze změny, složka podle data původního načtení
@@ -130,11 +149,12 @@ for old_name in old_tables:
         log["rows_written"] = common.count_run_rows(target, run_id)
         log["status"] = common.count_status(log["rows_source"], log["rows_written"])
     except Exception as e:
-        log["error"] = common.safe_error(e)
+        log["error_message"] = common.safe_error(e)
         common.print_error(e, target)
     finally:
-        common.log_run(**log)
-        statuses.append(log["status"])
+        if not done:
+            common.log_run(**log)
+        statuses.append("SUCCESS" if done else log["status"])
     print(f"{old_folder}/{old_name} -> {target}: {log['status']}, {log.get('rows_written')} z {log.get('rows_source')}")
 
 # 4. Úklid jen po úspěšné kontrole všech tabulek

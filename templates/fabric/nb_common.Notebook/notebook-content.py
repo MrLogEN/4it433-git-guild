@@ -21,14 +21,20 @@
 # common.use_lakehouse(lakehouse)
 # ```
 #
+# Buňka s `%run nb_common` smí obsahovat jen tento jeden řádek: žádný další kód, komentář ani jiný magic příkaz.
+# Jinak Fabric skončí chybou `MagicUsageError: %run cannot run with other code or magic commands`.
+# Řádek `common = globals()["common"]` proto patří až do další buňky.
+#
 # | Část | Funkce |
 # | --- | --- |
 # | Společné | `use_lakehouse`, `start_run`, `log_run`, `count_status`, `safe_error`, `print_error` |
 # | Bronze | `fetch_raw`, `save_file`, `write_bronze`, `csv_to_table`, `json_to_table`, `columns_to_rows`, `count_run_rows`, `run_max` |
-# | Silver | `read_bronze`, `source_timezone`, `to_utc`, `clean_text`, `to_bool`, `hmac_key`, `pseudonymize`, `apply_dq`, `write_silver`, `get_watermark`, `set_watermark` |
+# | Silver | `read_bronze`, `source_timezone`, `to_utc`, `clean_text`, `to_bool`, `hmac_key`, `pseudonymize`, `apply_dq`, `latest_per_key`, `write_silver`, `get_watermark`, `set_watermark` |
 #
-# Do `meta.run_log` se nikdy nezapisuje text výjimky, jen výstup `safe_error()`: typ chyby, u HTTP stavový kód,
-# u databáze SQLSTATE a funkce, kde chyba vznikla. Celá chyba jde jen do výstupu buňky přes `print_error()`.
+# Text výjimky se nikam nezapisuje ani nevypisuje, může obsahovat osobní údaj nebo token. Do `meta.run_log` jde jen
+# výstup `safe_error()`: typ chyby, u HTTP stavový kód, u databáze SQLSTATE a funkce, kde chyba vznikla.
+# `print_error()` vypíše do výstupu buňky totéž a řádky tracebacku bez textu výjimky. Notebook pak chybu vyhodí
+# jako `raise RuntimeError(common.safe_error(e)) from None`, aby původní text nevypsal ani Fabric.
 
 # CELL ********************
 
@@ -138,7 +144,7 @@ RUN_LOG_SCHEMA = pa.schema([
     ("schema_changed", pa.bool_()),
     ("raw_file_path", pa.string()),
     ("watermark_to", pa.string()),
-    ("error", pa.string()),
+    ("error_message", pa.string()),
 ])
 RUN_STATUSES = {"SUCCESS", "WARNING", "FAILED"}
 
@@ -150,11 +156,11 @@ def count_status(rows_source: int, rows_written: int) -> str:
 
 def log_run(run_id: str, source_id: str, target_table: str, started_at: datetime, status: str,
             rows_source: int | None = None, rows_written: int | None = None, schema_changed: bool | None = None,
-            raw_file_path: str | None = None, watermark_to: str | None = None, error: str | None = None,
-            finished_at: datetime | None = None) -> None:
+            raw_file_path: str | None = None, watermark_to: str | None = None,
+            error_message: str | None = None, finished_at: datetime | None = None) -> None:
     """Zapíše jeden řádek do meta.run_log. Volá se ve finally, aby se zapsal i neúspěšný běh.
 
-    error je jen výstup safe_error(), nikdy text výjimky.
+    error_message je jen výstup safe_error(), nikdy text výjimky.
     """
     if status not in RUN_STATUSES:
         raise ValueError(f"Neznámý stav {status!r}, povolené jsou {sorted(RUN_STATUSES)}.")
@@ -170,7 +176,7 @@ def log_run(run_id: str, source_id: str, target_table: str, started_at: datetime
         "schema_changed": schema_changed,
         "raw_file_path": raw_file_path,
         "watermark_to": watermark_to,
-        "error": error,
+        "error_message": error_message,
     }
     append_table("meta.run_log", pa.Table.from_pylist([row], schema=RUN_LOG_SCHEMA))
 
@@ -197,14 +203,20 @@ def safe_error(e: BaseException) -> str:
 
 
 def print_error(e: BaseException, target: str) -> None:
-    """Vypíše celou chybu do výstupu buňky, aby šla dohledat bez nového spuštění.
+    """Vypíše do výstupu buňky, kde chyba vznikla: safe_error(e) a řádky tracebacku. Text výjimky nevypisuje.
 
-    Výstup vidí jen členové workspace, do Gitu ani do meta.run_log se neukládá.
-    Parametry za otazníkem v URL se skrývají, protože v nich bývá token.
+    Zpráva výjimky může citovat hodnotu z řádku (osobní údaj) nebo URL s tokenem a do výstupu buňky nepatří
+    (governance kap. 2, pravidlo 8). U zřetězené výjimky se stejně vypíše i její příčina.
+    Notebook pak chybu vyhazuje jako RuntimeError(safe_error(e)) from None, aby text nevypsal ani Fabric.
     """
-    text = "".join(traceback.format_exception(type(e), e, e.__traceback__))
-    text = re.sub(r"(https?://[^\s?'\"<>]+)\?[^\s'\"<>]*", r"\1?<skryto>", text)
-    print(f"CHYBA při zpracování {target}:\n{text}")
+    print(f"CHYBA při zpracování {target}:")
+    seen = set()
+    while e is not None and id(e) not in seen:
+        seen.add(id(e))
+        print(f"{safe_error(e)}\n{''.join(traceback.format_tb(e.__traceback__))}", end="")
+        e = e.__cause__ or e.__context__
+        if e is not None:
+            print("Příčina:")
 
 # METADATA ********************
 
@@ -357,11 +369,26 @@ def count_run_rows(table: str, run_id: str) -> int:
     return 0 if dt is None else dt.to_pyarrow_dataset().count_rows(filter=ds.field("_run_id") == run_id)
 
 
+def find_column(table: str, column: str) -> str:
+    """Skutečný název sloupce v tabulce bez ohledu na velikost písmen. Copy job ukládá názvy velkými písmeny."""
+    names = column_names(table)
+    if column in names:
+        return column
+    matches = [name for name in names if name.lower() == column.lower()]
+    if len(matches) != 1:
+        raise KeyError(f"Tabulka {table} nemá právě jeden sloupec {column}.")
+    return matches[0]
+
+
 def run_max(table: str, run_id: str, column: str) -> str | None:
-    """Nejvyšší hodnota sloupce v řádcích s daným _run_id, jako text (watermark_to, Bronze kap. 2.1)."""
+    """Nejvyšší hodnota sloupce v řádcích s daným _run_id, jako text (watermark_to, Bronze kap. 2.1).
+
+    Sloupec se hledá bez ohledu na velikost písmen. Když v tabulce není, skončí chybou KeyError.
+    """
     dt = open_table(table)
     if dt is None:
         return None
+    column = find_column(table, column)
     values = dt.to_pyarrow_dataset().to_table(columns=[column], filter=ds.field("_run_id") == run_id).column(0)
     top = pc.max(values).as_py()
     return None if top is None else str(top)
@@ -416,28 +443,54 @@ def write_bronze(df, target_table: str, source: str, run_id: str, ingested_at: d
 
 TRUE_VALUES = ["A", "Y", "1", "TRUE"]
 FALSE_VALUES = ["N", "0", "FALSE"]
+HMAC_KEY_MIN_BYTES = 32  # governance kap. 2, pravidlo 6: klíč alespoň 256 bitů
 
 
-def ingested_at_utc(column: str = "_ingested_at") -> pl.Expr:
-    """Text ISO 8601 z Bronze (notebook i Copy job) na timestamp v UTC. Hodnota bez zóny se bere jako UTC."""
-    text = pl.col(column).cast(pl.String).str.replace(r"Z$", "+00:00")
-    aware = [text.str.to_datetime(f, time_unit="us", strict=False).dt.convert_time_zone("UTC")
-             for f in ("%Y-%m-%dT%H:%M:%S%.f%:z", "%Y-%m-%dT%H:%M:%S%:z")]
-    naive = [text.str.to_datetime(f, time_unit="us", strict=False).dt.replace_time_zone("UTC")
-             for f in ("%Y-%m-%dT%H:%M:%S%.f", "%Y-%m-%dT%H:%M:%S")]
+def ingested_at_utc(column: str = "_ingested_at", dtype: pl.DataType = pl.String) -> pl.Expr:
+    """_ingested_at z Bronze na timestamp v UTC. dtype je typ sloupce ve schématu tabulky.
+
+    Text ISO 8601 (notebook i Copy job): oddělovač T nebo mezera, s offsetem, se Z i bez zóny.
+    Hodnota bez zóny se bere jako UTC. Timestamp se převezme: se zónou se převede do UTC, bez zóny je to UTC.
+    Text, který nejde převést, dá null. read_bronze to kontroluje a skončí chybou.
+    """
+    value = pl.col(column)
+    if isinstance(dtype, pl.Datetime) or dtype == pl.Datetime:
+        zone = getattr(dtype, "time_zone", None)
+        utc = value.dt.convert_time_zone("UTC") if zone else value.dt.replace_time_zone("UTC")
+        return utc.dt.cast_time_unit("us").alias(column)
+    if dtype != pl.String:
+        raise TypeError(f"Sloupec {column} má typ {dtype}, čekám text ISO 8601 nebo timestamp.")
+    text = value.str.strip_chars().str.replace(r"^(\d{4}-\d{2}-\d{2}) ", "${1}T").str.replace(r"Z$", "+00:00")
+    base = ("%Y-%m-%dT%H:%M:%S%.f", "%Y-%m-%dT%H:%M:%S")
+    aware = [text.str.to_datetime(f + offset, time_unit="us", strict=False).dt.convert_time_zone("UTC")
+             for offset in ("%:z", "%z") for f in base]
+    naive = [text.str.to_datetime(f, time_unit="us", strict=False).dt.replace_time_zone("UTC") for f in base]
     return pl.coalesce(*aware, *naive).alias(column)
 
 
 def read_bronze(table: str, since: datetime | None = None) -> pl.DataFrame:
     """Bronze tabulka jako polars DataFrame: názvy sloupců malými písmeny, _ingested_at jako timestamp v UTC.
 
-    since je watermark z get_watermark(): čtou se jen řádky s _ingested_at >= since, duplicity odstraní MERGE.
+    _ingested_at se převádí podle typu ve schématu (text i timestamp, viz ingested_at_utc). Když některá
+    vyplněná hodnota převést nejde, čtení skončí chybou, aby Silver nedostal null a filtr since nic nezahodil.
+    since je watermark z get_watermark(): čtou se jen řádky s _ingested_at >= since. Řádky z hranice se tak
+    načtou znovu, write_silver(..., keys=...) z nich nechá jeden řádek na klíč.
     """
     names = column_names(table)
     if not names:
         raise ValueError(f"Tabulka {table} neexistuje.")
     lf = pl.scan_delta(table_uri(table), storage_options=storage_options())
-    lf = lf.rename({name: name.lower() for name in names if name != name.lower()}).with_columns(ingested_at_utc())
+    lf = lf.rename({name: name.lower() for name in names if name != name.lower()})
+    dtype = lf.collect_schema().get("_ingested_at")
+    if dtype is None:
+        raise ValueError(f"Tabulka {table} nemá sloupec _ingested_at.")
+    converted = ingested_at_utc(dtype=dtype)
+    if dtype == pl.String:
+        failed = lf.select((pl.col("_ingested_at").is_not_null() & converted.is_null()).sum()).collect().item()
+        if failed:
+            raise ValueError(f"Tabulka {table}: {failed} hodnot _ingested_at není text ISO 8601 "
+                             "(např. 2026-12-08T05:10:00+00:00), převod na timestamp by dal null.")
+    lf = lf.with_columns(converted)
     if since is not None:
         lf = lf.filter(pl.col("_ingested_at") >= since)
     return lf.collect()
@@ -474,10 +527,16 @@ def to_bool(column: str) -> pl.Expr:
 
 
 def hmac_key(key_vault_url: str, secret_name: str) -> bytes:
-    """HMAC klíč z Key Vault pod identitou běhu. Klíč nevypisujte, neukládejte a nevracejte z notebooku."""
+    """HMAC klíč z Key Vault pod identitou běhu. Klíč nevypisujte, neukládejte a nevracejte z notebooku.
+
+    Prázdné nebo krátké tajemství odmítne: governance chce klíč alespoň 256 bitů, tedy 32 bajtů.
+    """
     if not (key_vault_url and secret_name):
         raise ValueError("Chybí key_vault_url nebo název tajemství s HMAC klíčem.")
-    return notebookutils.credentials.getSecret(key_vault_url, secret_name).encode("utf-8")
+    key = notebookutils.credentials.getSecret(key_vault_url, secret_name).encode("utf-8")
+    if len(key) < HMAC_KEY_MIN_BYTES:
+        raise ValueError(f"HMAC klíč v Key Vault je kratší než {HMAC_KEY_MIN_BYTES} bajtů (256 bitů).")
+    return key
 
 
 def normalize_identity(value: str) -> str:
@@ -553,14 +612,39 @@ def apply_dq(df: pl.DataFrame, target_table: str, run_id: str, key_columns: list
     return clean.drop(list(flags.values())), df.height - clean.height
 
 
+NESTED_TYPES = (pl.List, pl.Array, pl.Struct, pl.Object)
+
+
+def latest_per_key(df: pl.DataFrame, keys: list[str]) -> pl.DataFrame:
+    """Jeden řádek na klíč: vyhrává řádek s nejnovějším _ingested_at.
+
+    Bronze drží po dvou načteních dvě verze téhož klíče (Bronze kap. 2.1), MERGE je sám neodstraní.
+    Při shodě _ingested_at rozhodne _run_id a pak ostatní sloupce, takže výsledek nezávisí na pořadí řádků.
+    Řádky s chybějícím klíčem se neslučují, patří na ně DQ pravidlo.
+    """
+    first = [c for c in ("_ingested_at", "_run_id") if c in df.columns]
+    rest = [c for c, dtype in df.schema.items() if c not in first and not isinstance(dtype, NESTED_TYPES)]
+    has_key = pl.all_horizontal(pl.col(k).is_not_null() for k in keys)
+    newest = (df.filter(has_key).sort(first + rest, descending=True, nulls_last=True)
+              .unique(subset=keys, keep="first", maintain_order=True))
+    return pl.concat([newest, df.filter(~has_key)])
+
+
 def write_silver(df: pl.DataFrame, target_table: str, keys: list[str] | None = None) -> int:
     """Zápis do Silver. S keys MERGE podle klíče tabulky, bez keys celé znovusestavení (overwrite).
 
-    Znovusestavení se používá u tabulek z Fabric SQL, které se sestaví jednou z Bronze (silver.md).
+    S keys se před zápisem nechá jeden řádek na klíč, ten s nejnovějším _ingested_at (latest_per_key).
+    Platí to pro první zápis i pro MERGE: MERGE se dvěma zdrojovými řádky na jeden klíč skončí chybou.
+    Znovusestavení bez keys se používá u tabulek z Fabric SQL, které se sestaví jednou z Bronze (silver.md).
     Opakované spuštění se stejnými vstupy dá stejný výsledek. Vrátí počet zapsaných řádků.
     """
     if not target_table.startswith("silver."):
         raise ValueError("write_silver zapisuje jen do schématu silver.")
+    if keys:
+        rows_in = df.height
+        df = latest_per_key(df, keys)
+        if df.height != rows_in:
+            print(f"{target_table}: {rows_in - df.height} starších verzí téhož klíče se nezapisuje")
     data = df.to_arrow()
     existing = open_table(target_table)
     if keys and existing is not None:
@@ -621,11 +705,13 @@ common = SimpleNamespace(
     # Bronze
     save_file=save_file, read_file=read_file, download=download, fetch_raw=fetch_raw,
     csv_to_table=csv_to_table, json_to_table=json_to_table, columns_to_rows=columns_to_rows,
-    bronze_columns=bronze_columns, count_run_rows=count_run_rows, run_max=run_max, write_bronze=write_bronze,
+    bronze_columns=bronze_columns, count_run_rows=count_run_rows, find_column=find_column, run_max=run_max,
+    write_bronze=write_bronze,
     # Silver
     ingested_at_utc=ingested_at_utc, read_bronze=read_bronze, source_timezone=source_timezone, to_utc=to_utc,
     clean_text=clean_text, to_bool=to_bool, hmac_key=hmac_key, pseudonymize=pseudonymize,
-    apply_dq=apply_dq, write_silver=write_silver, get_watermark=get_watermark, set_watermark=set_watermark,
+    apply_dq=apply_dq, latest_per_key=latest_per_key, write_silver=write_silver,
+    get_watermark=get_watermark, set_watermark=set_watermark,
 )
 
 # METADATA ********************

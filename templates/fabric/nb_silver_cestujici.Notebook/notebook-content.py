@@ -18,12 +18,15 @@
 #
 # 1. Načte `bronze.cestujici`. Tabulka je z Fabric SQL, takže se Silver sestaví celá znovu, bez MERGE a historizace.
 #    U tabulek z Azure SQL se čte od watermarku (`get_watermark`) a zapisuje přes MERGE (`write_silver(..., keys=...)`).
+#    Bronze tam má po dvou načteních dvě verze téhož klíče. MERGE je sám neodstraní, `write_silver` proto před
+#    zápisem nechá jeden řádek na klíč, ten s nejnovějším `_ingested_at`.
 # 2. Ověří, že každý sloupec má metodu z klasifikace (`templates/classification_cestujici.yml`). Sloupec bez metody
 #    ukončí běh chybou (governance, pravidlo 4).
 # 3. Vyčistí text a převede čas ze zóny zdroje (`meta.sources`) do UTC.
 # 4. Vyhodnotí DQ pravidla z `meta.dq_rule` nad původními hodnotami, ještě před pseudonymizací.
 # 5. Pseudonymizuje a zobecní osobní sloupce podle klasifikace. HMAC klíč čte z Key Vault, nikdy není v parametrech.
-# 6. Zapíše `silver.cestujici` a řádek do `meta.run_log`. Při chybě zapíše `FAILED` a chybu vyhodí znovu.
+# 6. Zapíše `silver.cestujici` a řádek do `meta.run_log`. Při chybě zapíše `FAILED` a skončí chybou, aby selhala
+#    i pipeline. Text původní výjimky nevypisuje, může obsahovat osobní údaj (governance kap. 2, pravidlo 8).
 
 # CELL ********************
 
@@ -111,10 +114,14 @@ try:
 
     # Ochrana podle klasifikace
     key = common.hmac_key(key_vault_url, hmac_secret_name)
+    # Datum narození je v Bronze podle zdroje text nebo datum. Nepřevoditelná hodnota dá null.
+    birthdate = pl.col("person_birthdate")
+    if df.schema["person_birthdate"] == pl.String:
+        birthdate = birthdate.str.slice(0, 10).str.to_date("%Y-%m-%d", strict=False)
     df = df.with_columns(
         common.pseudonymize("person_sk", "passenger", key, "passenger_key"),
         common.pseudonymize("document_id", "document", key, "document_key"),
-        pl.col("person_birthdate").cast(pl.Date, strict=False).dt.year().alias("birth_year"),
+        birthdate.cast(pl.Date, strict=False).dt.year().alias("birth_year"),
         # Doplňte odvození městské části z adresy, např. podle bronze.praha_districts.
         pl.lit(None, pl.String).alias("city_district"),
     )
@@ -125,9 +132,10 @@ try:
     log["status"] = "SUCCESS"
     print(f"{TARGET}: zapsáno {log['rows_written']} z {log['rows_source']} řádků, v karanténě {quarantined}")
 except Exception as e:
-    log["error"] = common.safe_error(e)
+    log["error_message"] = common.safe_error(e)
     common.print_error(e, TARGET)
-    raise
+    # Nová výjimka jen s bezpečným textem. Samotné raise by text původní chyby vypsalo do výstupu buňky.
+    raise RuntimeError(common.safe_error(e)) from None
 finally:
     common.log_run(**log)
 

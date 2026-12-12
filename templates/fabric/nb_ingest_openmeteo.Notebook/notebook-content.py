@@ -87,9 +87,10 @@ try:
         common.json_to_table(rows), TARGET, SOURCE, run_id, ingested_at)
     log["status"] = common.count_status(log["rows_source"], log["rows_written"])
 except Exception as e:
-    log["error"] = common.safe_error(e)
+    log["error_message"] = common.safe_error(e)
     common.print_error(e, TARGET)
-    raise
+    # Nová výjimka jen s bezpečným textem. Samotné raise by text původní chyby vypsalo do výstupu buňky.
+    raise RuntimeError(common.safe_error(e)) from None
 finally:
     common.log_run(**log)
 
