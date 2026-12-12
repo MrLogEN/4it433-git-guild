@@ -439,6 +439,7 @@ def write_bronze(df, target_table: str, source: str, run_id: str, ingested_at: d
 
 TRUE_VALUES = ["A", "Y", "1", "TRUE"]
 FALSE_VALUES = ["N", "0", "FALSE"]
+HMAC_KEY_MIN_BYTES = 32  # governance kap. 2, pravidlo 6: klíč alespoň 256 bitů
 
 
 def ingested_at_utc(column: str = "_ingested_at", dtype: pl.DataType = pl.String) -> pl.Expr:
@@ -522,10 +523,16 @@ def to_bool(column: str) -> pl.Expr:
 
 
 def hmac_key(key_vault_url: str, secret_name: str) -> bytes:
-    """HMAC klíč z Key Vault pod identitou běhu. Klíč nevypisujte, neukládejte a nevracejte z notebooku."""
+    """HMAC klíč z Key Vault pod identitou běhu. Klíč nevypisujte, neukládejte a nevracejte z notebooku.
+
+    Prázdné nebo krátké tajemství odmítne: governance chce klíč alespoň 256 bitů, tedy 32 bajtů.
+    """
     if not (key_vault_url and secret_name):
         raise ValueError("Chybí key_vault_url nebo název tajemství s HMAC klíčem.")
-    return notebookutils.credentials.getSecret(key_vault_url, secret_name).encode("utf-8")
+    key = notebookutils.credentials.getSecret(key_vault_url, secret_name).encode("utf-8")
+    if len(key) < HMAC_KEY_MIN_BYTES:
+        raise ValueError(f"HMAC klíč v Key Vault je kratší než {HMAC_KEY_MIN_BYTES} bajtů (256 bitů).")
+    return key
 
 
 def normalize_identity(value: str) -> str:
