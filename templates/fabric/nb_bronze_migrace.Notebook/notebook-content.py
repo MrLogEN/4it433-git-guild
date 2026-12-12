@@ -86,14 +86,21 @@ if not old_tables:
 
 
 def loaded_at_utc(column: pa.ChunkedArray) -> pa.ChunkedArray:
-    """Starý _loaded_at jako timestamp v UTC."""
+    """Starý _loaded_at jako timestamp v UTC.
+
+    Text ISO 8601 s offsetem (nebo Z) se převede podle offsetu. Text bez zóny a timestamp bez zóny se berou
+    jako čas v loaded_at_timezone. Text, kde má offset jen část hodnot, skončí chybou.
+    """
     if pa.types.is_string(column.type) or pa.types.is_large_string(column.type):
-        column = pc.strptime(pc.utf8_slice_codeunits(column, 0, 19), format="%Y-%m-%dT%H:%M:%S", unit="us")
+        try:
+            column = column.cast(pa.timestamp("ns", tz="UTC"))  # všechny hodnoty s offsetem
+        except pa.ArrowInvalid:
+            column = column.cast(pa.timestamp("ns"))  # všechny hodnoty bez zóny
     if not pa.types.is_timestamp(column.type):
         raise TypeError("_loaded_at není timestamp ani text ISO 8601.")
     if column.type.tz is None:
         column = pc.assume_timezone(column, loaded_at_timezone)
-    return column.cast(pa.timestamp("us", tz="UTC"))
+    return column.cast(pa.timestamp("us", tz="UTC"), safe=False)  # zlomky pod mikrosekundu se oříznou
 
 
 def to_parquet(tbl: pa.Table) -> bytes:
