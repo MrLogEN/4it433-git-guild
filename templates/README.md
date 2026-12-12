@@ -23,7 +23,7 @@ Další soubory pro týmové repozitáře (postup zapojení je v [hlavním READM
 
 ### Vzorové notebooky a pipeline
 
-Šablony podle [Bronze standardu](../standards/bronze/bronze-v1.md), [standardu Silver](../standards/silver.md) a [governance](../standards/governance.md). Všechny notebooky jsou čistý Python bez Sparku a společné funkce berou z `nb_common`.
+Šablony podle [Bronze standardu](../standards/bronze.md), [standardu Silver](../standards/silver.md) a [governance](../standards/governance.md). Všechny notebooky jsou čistý Python bez Sparku a společné funkce berou z `nb_common`.
 
 | Položka | Co dělá |
 | --- | --- |
