@@ -89,7 +89,8 @@ try:
 except Exception as e:
     log["error"] = common.safe_error(e)
     common.print_error(e, TARGET)
-    raise
+    # Nová výjimka jen s bezpečným textem. Samotné raise by text původní chyby vypsalo do výstupu buňky.
+    raise RuntimeError(common.safe_error(e)) from None
 finally:
     common.log_run(**log)
 

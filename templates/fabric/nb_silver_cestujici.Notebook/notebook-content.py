@@ -25,7 +25,8 @@
 # 3. Vyčistí text a převede čas ze zóny zdroje (`meta.sources`) do UTC.
 # 4. Vyhodnotí DQ pravidla z `meta.dq_rule` nad původními hodnotami, ještě před pseudonymizací.
 # 5. Pseudonymizuje a zobecní osobní sloupce podle klasifikace. HMAC klíč čte z Key Vault, nikdy není v parametrech.
-# 6. Zapíše `silver.cestujici` a řádek do `meta.run_log`. Při chybě zapíše `FAILED` a chybu vyhodí znovu.
+# 6. Zapíše `silver.cestujici` a řádek do `meta.run_log`. Při chybě zapíše `FAILED` a skončí chybou, aby selhala
+#    i pipeline. Text původní výjimky nevypisuje, může obsahovat osobní údaj (governance kap. 2, pravidlo 8).
 
 # CELL ********************
 
@@ -129,7 +130,8 @@ try:
 except Exception as e:
     log["error"] = common.safe_error(e)
     common.print_error(e, TARGET)
-    raise
+    # Nová výjimka jen s bezpečným textem. Samotné raise by text původní chyby vypsalo do výstupu buňky.
+    raise RuntimeError(common.safe_error(e)) from None
 finally:
     common.log_run(**log)
 

@@ -91,7 +91,8 @@ except Exception as e:
     for member, target in MEMBERS.items():
         common.log_run(**new_log(member, target), error=common.safe_error(e))
     common.print_error(e, URL)
-    raise
+    # Nová výjimka jen s bezpečným textem. Samotné raise by text původní chyby vypsalo do výstupu buňky.
+    raise RuntimeError(common.safe_error(e)) from None
 
 failed = []
 for member, target in MEMBERS.items():

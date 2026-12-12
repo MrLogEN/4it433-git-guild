@@ -27,8 +27,10 @@
 # | Bronze | `fetch_raw`, `save_file`, `write_bronze`, `csv_to_table`, `json_to_table`, `columns_to_rows`, `count_run_rows`, `run_max` |
 # | Silver | `read_bronze`, `source_timezone`, `to_utc`, `clean_text`, `to_bool`, `hmac_key`, `pseudonymize`, `apply_dq`, `latest_per_key`, `write_silver`, `get_watermark`, `set_watermark` |
 #
-# Do `meta.run_log` se nikdy nezapisuje text výjimky, jen výstup `safe_error()`: typ chyby, u HTTP stavový kód,
-# u databáze SQLSTATE a funkce, kde chyba vznikla. Celá chyba jde jen do výstupu buňky přes `print_error()`.
+# Text výjimky se nikam nezapisuje ani nevypisuje, může obsahovat osobní údaj nebo token. Do `meta.run_log` jde jen
+# výstup `safe_error()`: typ chyby, u HTTP stavový kód, u databáze SQLSTATE a funkce, kde chyba vznikla.
+# `print_error()` vypíše do výstupu buňky totéž a řádky tracebacku bez textu výjimky. Notebook pak chybu vyhodí
+# jako `raise RuntimeError(common.safe_error(e)) from None`, aby původní text nevypsal ani Fabric.
 
 # CELL ********************
 
@@ -197,14 +199,20 @@ def safe_error(e: BaseException) -> str:
 
 
 def print_error(e: BaseException, target: str) -> None:
-    """Vypíše celou chybu do výstupu buňky, aby šla dohledat bez nového spuštění.
+    """Vypíše do výstupu buňky, kde chyba vznikla: safe_error(e) a řádky tracebacku. Text výjimky nevypisuje.
 
-    Výstup vidí jen členové workspace, do Gitu ani do meta.run_log se neukládá.
-    Parametry za otazníkem v URL se skrývají, protože v nich bývá token.
+    Zpráva výjimky může citovat hodnotu z řádku (osobní údaj) nebo URL s tokenem a do výstupu buňky nepatří
+    (governance kap. 2, pravidlo 8). U zřetězené výjimky se stejně vypíše i její příčina.
+    Notebook pak chybu vyhazuje jako RuntimeError(safe_error(e)) from None, aby text nevypsal ani Fabric.
     """
-    text = "".join(traceback.format_exception(type(e), e, e.__traceback__))
-    text = re.sub(r"(https?://[^\s?'\"<>]+)\?[^\s'\"<>]*", r"\1?<skryto>", text)
-    print(f"CHYBA při zpracování {target}:\n{text}")
+    print(f"CHYBA při zpracování {target}:")
+    seen = set()
+    while e is not None and id(e) not in seen:
+        seen.add(id(e))
+        print(f"{safe_error(e)}\n{''.join(traceback.format_tb(e.__traceback__))}", end="")
+        e = e.__cause__ or e.__context__
+        if e is not None:
+            print("Příčina:")
 
 # METADATA ********************
 
