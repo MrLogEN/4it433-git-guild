@@ -418,19 +418,33 @@ TRUE_VALUES = ["A", "Y", "1", "TRUE"]
 FALSE_VALUES = ["N", "0", "FALSE"]
 
 
-def ingested_at_utc(column: str = "_ingested_at") -> pl.Expr:
-    """Text ISO 8601 z Bronze (notebook i Copy job) na timestamp v UTC. Hodnota bez zóny se bere jako UTC."""
-    text = pl.col(column).cast(pl.String).str.replace(r"Z$", "+00:00")
-    aware = [text.str.to_datetime(f, time_unit="us", strict=False).dt.convert_time_zone("UTC")
-             for f in ("%Y-%m-%dT%H:%M:%S%.f%:z", "%Y-%m-%dT%H:%M:%S%:z")]
-    naive = [text.str.to_datetime(f, time_unit="us", strict=False).dt.replace_time_zone("UTC")
-             for f in ("%Y-%m-%dT%H:%M:%S%.f", "%Y-%m-%dT%H:%M:%S")]
+def ingested_at_utc(column: str = "_ingested_at", dtype: pl.DataType = pl.String) -> pl.Expr:
+    """_ingested_at z Bronze na timestamp v UTC. dtype je typ sloupce ve schématu tabulky.
+
+    Text ISO 8601 (notebook i Copy job): oddělovač T nebo mezera, s offsetem, se Z i bez zóny.
+    Hodnota bez zóny se bere jako UTC. Timestamp se převezme: se zónou se převede do UTC, bez zóny je to UTC.
+    Text, který nejde převést, dá null. read_bronze to kontroluje a skončí chybou.
+    """
+    value = pl.col(column)
+    if isinstance(dtype, pl.Datetime) or dtype == pl.Datetime:
+        zone = getattr(dtype, "time_zone", None)
+        utc = value.dt.convert_time_zone("UTC") if zone else value.dt.replace_time_zone("UTC")
+        return utc.dt.cast_time_unit("us").alias(column)
+    if dtype != pl.String:
+        raise TypeError(f"Sloupec {column} má typ {dtype}, čekám text ISO 8601 nebo timestamp.")
+    text = value.str.strip_chars().str.replace(r"^(\d{4}-\d{2}-\d{2}) ", "${1}T").str.replace(r"Z$", "+00:00")
+    base = ("%Y-%m-%dT%H:%M:%S%.f", "%Y-%m-%dT%H:%M:%S")
+    aware = [text.str.to_datetime(f + offset, time_unit="us", strict=False).dt.convert_time_zone("UTC")
+             for offset in ("%:z", "%z") for f in base]
+    naive = [text.str.to_datetime(f, time_unit="us", strict=False).dt.replace_time_zone("UTC") for f in base]
     return pl.coalesce(*aware, *naive).alias(column)
 
 
 def read_bronze(table: str, since: datetime | None = None) -> pl.DataFrame:
     """Bronze tabulka jako polars DataFrame: názvy sloupců malými písmeny, _ingested_at jako timestamp v UTC.
 
+    _ingested_at se převádí podle typu ve schématu (text i timestamp, viz ingested_at_utc). Když některá
+    vyplněná hodnota převést nejde, čtení skončí chybou, aby Silver nedostal null a filtr since nic nezahodil.
     since je watermark z get_watermark(): čtou se jen řádky s _ingested_at >= since. Řádky z hranice se tak
     načtou znovu, write_silver(..., keys=...) z nich nechá jeden řádek na klíč.
     """
@@ -438,7 +452,17 @@ def read_bronze(table: str, since: datetime | None = None) -> pl.DataFrame:
     if not names:
         raise ValueError(f"Tabulka {table} neexistuje.")
     lf = pl.scan_delta(table_uri(table), storage_options=storage_options())
-    lf = lf.rename({name: name.lower() for name in names if name != name.lower()}).with_columns(ingested_at_utc())
+    lf = lf.rename({name: name.lower() for name in names if name != name.lower()})
+    dtype = lf.collect_schema().get("_ingested_at")
+    if dtype is None:
+        raise ValueError(f"Tabulka {table} nemá sloupec _ingested_at.")
+    converted = ingested_at_utc(dtype=dtype)
+    if dtype == pl.String:
+        failed = lf.select((pl.col("_ingested_at").is_not_null() & converted.is_null()).sum()).collect().item()
+        if failed:
+            raise ValueError(f"Tabulka {table}: {failed} hodnot _ingested_at není text ISO 8601 "
+                             "(např. 2026-12-08T05:10:00+00:00), převod na timestamp by dal null.")
+    lf = lf.with_columns(converted)
     if since is not None:
         lf = lf.filter(pl.col("_ingested_at") >= since)
     return lf.collect()
