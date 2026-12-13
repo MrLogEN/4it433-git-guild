@@ -26,6 +26,32 @@ level = "error" if enforced else "warning"
 findings = []  # (soubor, problém)
 
 
+class DuplicateKeyLoader(yaml.SafeLoader):
+    """SafeLoader, který si zapíše duplicitní klíče. PyYAML jinak tiše vezme poslední hodnotu."""
+
+    def construct_mapping(self, node, deep=False):
+        keys = set()
+        for key_node, _ in node.value:
+            key = self.construct_object(key_node, deep=True)
+            try:
+                if key in keys:
+                    self.duplicates.append((key, key_node.start_mark.line + 1))
+                keys.add(key)
+            except TypeError:  # nehashovatelný klíč odmítne až SafeLoader
+                pass
+        return super().construct_mapping(node, deep)
+
+
+def load_yaml(f):
+    """(data, [(klíč, řádek)] duplicitních klíčů)"""
+    loader = DuplicateKeyLoader(f)
+    loader.duplicates = []
+    try:
+        return loader.get_single_data(), loader.duplicates
+    finally:
+        loader.dispose()
+
+
 def check_column(col, seen):
     """Problémy jednoho sloupce podle governance.md, sekce 1."""
     if not isinstance(col, dict):
@@ -58,7 +84,12 @@ def check_column(col, seen):
     target, domain = col.get("target"), col.get("domain")
     if method in NEEDS_TARGET and not target:
         out.append(p + f"metoda `{method}` vyžaduje `target`")
-    if target and not SNAKE.fullmatch(str(target)):
+    for key, value in (("target", target), ("domain", domain)):
+        if value is not None and not isinstance(value, str):
+            out.append(p + f"`{key}` musí být text, ne `{value}`")
+    target = target if isinstance(target, str) else None
+    domain = domain if isinstance(domain, str) else None
+    if target and not SNAKE.fullmatch(target):
         out.append(p + f"`target` `{target}` není malými písmeny (snake_case)")
     if method == "hash":
         if not domain:
@@ -73,14 +104,15 @@ def check_column(col, seen):
 def check_file(path):
     try:
         with open(path, encoding="utf-8") as f:
-            data = yaml.safe_load(f)
+            data, duplicates = load_yaml(f)
     except yaml.YAMLError as e:
         mark = getattr(e, "problem_mark", None)
         where = f" (řádek {mark.line + 1})" if mark else ""
         return [f"soubor není platný YAML{where}"]
     if not isinstance(data, dict):
         return ["soubor nemá na nejvyšší úrovni klíče `table` a `columns`"]
-    out = []
+    out = [f"klíč `{key}` je uvedený vícekrát (řádek {line}), platila by jen poslední hodnota"
+           for key, line in duplicates]
     table = data.get("table")
     if not isinstance(table, str) or not TABLE.fullmatch(table):
         out.append("`table` chybí nebo není ve tvaru `bronze.<tabulka>`")
