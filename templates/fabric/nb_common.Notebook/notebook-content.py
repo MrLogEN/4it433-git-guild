@@ -29,6 +29,8 @@
 # | --- | --- |
 # | Společné | `use_lakehouse`, `start_run`, `log_run`, `count_status`, `safe_error`, `print_error` |
 # | Bronze | `fetch_raw`, `save_file`, `write_bronze`, `csv_to_table`, `json_to_table`, `columns_to_rows`, `count_run_rows`, `run_max` |
+# | Bronze ingest | `ingest_files` (CSV, ZIP s CSV), `ingest_api` (JSON, GeoJSON), `ingest_sql` (Fabric SQL, Azure SQL po dávkách), `ingest_table`, `finish` |
+# | Bronze SQL | `sql_connection`, `read_sql`, `time_filter`, `check_time_column` |
 # | Silver | `read_bronze`, `source_timezone`, `to_utc`, `clean_text`, `to_bool`, `hmac_key`, `pseudonymize`, `apply_dq`, `latest_per_key`, `write_silver`, `get_watermark`, `set_watermark` |
 #
 # Text výjimky se nikam nezapisuje ani nevypisuje, může obsahovat osobní údaj nebo token. Do `meta.run_log` jde jen
@@ -46,8 +48,11 @@ import json
 import re
 import traceback
 import unicodedata
+import struct
 import uuid
-from datetime import date, datetime, timezone
+import zipfile
+from datetime import date, datetime, time, timezone
+from decimal import Decimal
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -390,8 +395,28 @@ def run_max(table: str, run_id: str, column: str) -> str | None:
         return None
     column = find_column(table, column)
     values = dt.to_pyarrow_dataset().to_table(columns=[column], filter=ds.field("_run_id") == run_id).column(0)
+    if pa.types.is_string(values.type) or pa.types.is_large_string(values.type):
+        parsed = _max_time_text(values)  # čas uložený ve zdroji jako text: maximum jako datum, ne jako řetězec
+        if parsed is not None:
+            return parsed.isoformat(sep=" ")
     top = pc.max(values).as_py()
+    if isinstance(top, datetime):
+        top = top.replace(tzinfo=None).isoformat(sep=" ")  # čas zdroje beze změny, bez štítku UTC z Delta
     return None if top is None else str(top)
+
+
+def _max_time_text(values) -> datetime | None:
+    """Nejvyšší čas z textových hodnot ve formátu ISO (2026-01-15 17:00, 2026-01-15T17:00:00).
+    Hodnoty v jiném formátu se přeskočí. None, když žádná hodnota není čas."""
+    top = None
+    for value in pc.unique(values).to_pylist():
+        try:
+            parsed = datetime.fromisoformat(value).replace(tzinfo=None) if value else None
+        except ValueError:
+            continue
+        if parsed is not None and (top is None or parsed > top):
+            top = parsed
+    return top
 
 
 def write_bronze(df, target_table: str, source: str, run_id: str, ingested_at: datetime,
@@ -423,6 +448,255 @@ def write_bronze(df, target_table: str, source: str, run_id: str, ingested_at: d
         schema_changed = bool(set(tbl.column_names) - fields.keys())
     append_table(target_table, tbl)
     return count_run_rows(target_table, run_id), schema_changed
+
+# METADATA ********************
+
+# META {
+# META   "language": "python",
+# META   "language_group": "jupyter_python"
+# META }
+
+# MARKDOWN ********************
+
+# ## Bronze: ingest podle typu zdroje
+#
+# Jedno volání načte celý zdroj: stáhne nebo přečte data, zapíše je přes `write_bronze` a za každou cílovou tabulku
+# zapíše řádek do `meta.run_log` (i při chybě). Notebook zdroje `nb_ingest_<zdroj>` pak obsahuje jen URL a nastavení.
+# `run` je výsledek `start_run()`: `(run_id, začátek běhu, datum běhu)`. Funkce vrací seznam stavů tabulek,
+# `finish(stavy)` skončí chybou, když některá tabulka selhala.
+
+# CELL ********************
+
+def ingest_table(read, source: str, source_object: str, target_table: str, run: tuple,
+                 snapshot: bool = False, watermark_column: str = "") -> str:
+    """Načte jednu cílovou tabulku. read() vrací (pyarrow Table, raw_file_path nebo None).
+    Zapíše řádek do meta.run_log, při úspěchu i při chybě. Vrátí SUCCESS, WARNING nebo FAILED."""
+    run_id, ingested_at, run_date = run
+    log = {"run_id": run_id, "source_id": f"{source}.{source_object}", "target_table": target_table,
+           "started_at": datetime.now(timezone.utc), "status": "FAILED"}
+    try:
+        tbl, log["raw_file_path"] = read()
+        log["rows_source"] = tbl.num_rows
+        log["rows_written"], log["schema_changed"] = write_bronze(
+            tbl, target_table, source, run_id, ingested_at, snapshot_date=run_date if snapshot else None)
+        log["status"] = count_status(log["rows_source"], log["rows_written"])
+        if watermark_column:
+            try:
+                log["watermark_to"] = run_max(target_table, run_id, watermark_column)
+            except Exception as e:  # data jsou zapsaná: ne FAILED (opakování by je zdvojilo), jen WARNING
+                log["status"], log["error_message"] = "WARNING", safe_error(e)
+                print_error(e, f"{target_table} (watermark_to)")
+    except Exception as e:
+        log["error_message"] = safe_error(e)
+        print_error(e, target_table)
+    finally:
+        log_run(**log)
+    print(f"{log['status']:7} | {target_table:35} | zdroj: {log.get('rows_source')} | zapsáno: {log.get('rows_written')}")
+    return log["status"]
+
+
+def finish(statuses: list) -> None:
+    """Skončí chybou, když některá tabulka selhala, aby ji pipeline označila jako Failed."""
+    if not statuses:
+        raise ValueError("Nic k načtení: vyplňte zdroje nebo tabulky.")
+    failed = statuses.count("FAILED")
+    if failed:
+        raise RuntimeError(f"Selhalo {failed} z {len(statuses)} tabulek, viz meta.run_log.")
+
+
+def _text_if_null_type(tbl: pa.Table) -> pa.Table:
+    """Sloupec, jehož struktura obsahuje typ null (pole, které je ve všech záznamech prázdné), Delta neuloží.
+    Takový sloupec se uloží jako text JSON, hodnoty zůstanou beze změny."""
+    for i, field in enumerate(tbl.schema):
+        if "null" in str(field.type) and not pa.types.is_null(field.type):
+            values = [None if v is None else json.dumps(v, ensure_ascii=False, default=str)
+                      for v in tbl.column(i).to_pylist()]
+            tbl = tbl.set_column(i, field.name, pa.array(values, pa.string()))
+    return tbl
+
+
+def ingest_files(run: tuple, source: str, url: str, members: dict, snapshot: bool = False,
+                 encoding: str = "utf-8-sig", delimiter: str = ",", **download_options) -> list:
+    """CSV nebo ZIP s CSV. members = {soubor ve ZIPu: cílová tabulka}, u samotného CSV {"": cílová tabulka}.
+    Soubor se stáhne jednou do Files/raw/<zdroj>/<YYYY-MM-DD>/."""
+    statuses, cache = [], {}
+
+    def raw() -> tuple:
+        if "raw" not in cache:
+            if not url:
+                raise ValueError(f"Chybí URL pro {source}, doplňte ji v notebooku zdroje.")
+            cache["raw"] = fetch_raw(url, source, run[2], **download_options)
+        return cache["raw"]
+
+    for member, target in members.items():
+        def read(m: str = member) -> tuple:
+            content, path = raw()
+            if m:
+                with zipfile.ZipFile(io.BytesIO(content)) as archive:
+                    content = archive.read(m)
+            return csv_to_table(content, encoding, delimiter), path
+
+        name = member.rsplit(".", 1)[0] if member else target.split(".", 1)[1].removeprefix(f"{source}_")
+        statuses.append(ingest_table(read, source, name, target, run, snapshot))
+    return statuses
+
+
+def ingest_api(run: tuple, source: str, target_table: str, urls: dict, json_path: str = "",
+               snapshot: bool = False, **download_options) -> list:
+    """JSON nebo GeoJSON z jedné či víc URL do jedné tabulky. urls = {URL: název raw souboru}, aby se dvě
+    odpovědi se stejným koncem URL (Nager.Date 2026 a 2027) nepřepsaly. json_path = klíče k záznamům
+    oddělené tečkou (stopGroups, features, hourly). Sloupcový tvar (Open-Meteo hourly) se převede na řádky."""
+    def read() -> tuple:
+        if not urls or not all(urls):
+            raise ValueError(f"Chybí URL pro {target_table}, doplňte ji v notebooku zdroje.")
+        records, paths = [], []
+        for url, filename in urls.items():
+            content, path = fetch_raw(url, source, run[2], filename=filename, **download_options)
+            data = json.loads(content)
+            for key in [k for k in json_path.split(".") if k]:
+                data = data[key]
+            if isinstance(data, dict) and data and all(isinstance(v, list) for v in data.values()):
+                data = columns_to_rows(data)
+            records += [data] if isinstance(data, dict) else data
+            paths.append(path)
+        return _text_if_null_type(json_to_table(records)), " ".join(paths)
+
+    name = target_table.split(".", 1)[1].removeprefix(f"{source}_")
+    return [ingest_table(read, source, name, target_table, run, snapshot)]
+
+
+# METADATA ********************
+
+# META {
+# META   "language": "python",
+# META   "language_group": "jupyter_python"
+# META }
+
+# MARKDOWN ********************
+
+# ## Bronze: SQL zdroje notebookem
+#
+# Standard Bronze (kap. 2) nechává volbu na týmu: Copy job (log přes `nb_bronze_run_log`) nebo notebook.
+# Notebook čte po dávkách přes `pyodbc` s tokenem Entra, žádné heslo v kódu. Velké tabulky po částech podle času
+# (`time_filter`). Čas se ve zdroji převádí přes `TRY_CONVERT(datetime2, …)`, protože v Azure SQL bývá uložený
+# jako text (`nvarchar`) a obyčejné porovnání by porovnávalo řetězce.
+
+# CELL ********************
+
+SQL_TYPES = {int: pa.int64(), float: pa.float64(), str: pa.string(), bool: pa.bool_(), bytes: pa.binary(),
+             date: pa.date32()}
+
+
+def sql_connection(server: str, database: str):
+    """Přihlášení tokenem přihlášeného uživatele nebo identity pipeline, žádné heslo v kódu."""
+    import pyodbc
+
+    if not (server and database):
+        raise ValueError("Chybí parametr sql_server nebo sql_database.")
+    token = notebookutils.credentials.getToken("https://database.windows.net/").encode("utf-16-le")
+    token_struct = struct.pack(f"<I{len(token)}s", len(token), token)
+    return pyodbc.connect(
+        f"Driver={{ODBC Driver 18 for SQL Server}};Server={server},1433;Database={database};"
+        "Encrypt=yes;TrustServerCertificate=no;",
+        attrs_before={1256: token_struct},  # 1256 = SQL_COPT_SS_ACCESS_TOKEN
+    )
+
+
+def _sql_column(values: list, description: tuple) -> pa.Array:
+    """Typ podle sloupce ve zdroji, stejný pro všechny dávky."""
+    py_type, precision, scale = description[1], description[4], description[5]
+    try:
+        if py_type is time:  # Delta nemá typ TIME
+            return pa.array([None if v is None else v.isoformat() for v in values], pa.string())
+        if py_type is datetime:  # čas beze změny (Bronze kap. 4), SQL endpoint neumí timestamp bez zóny
+            return pa.array(values, pa.timestamp("us", tz="UTC"))
+        if py_type is Decimal and precision and precision <= 38:
+            return pa.array(values, pa.decimal128(precision, scale or 0))
+        if py_type in SQL_TYPES:
+            return pa.array(values, SQL_TYPES[py_type])
+    except (pa.ArrowInvalid, pa.ArrowTypeError, OverflowError):
+        pass
+    return pa.array([None if v is None else str(v) for v in values], pa.string())
+
+
+def _sql_name(name: str) -> str:
+    if not re.fullmatch(r"\w+", name or ""):
+        raise ValueError(f"Neplatný název {name!r}.")
+    return f"[{name}]"
+
+
+def read_sql(conn, schema: str, table: str, where: str = "", batch_size: int = 100_000) -> pa.Table:
+    """Jedna tabulka ze zdroje po dávkách, aby se nedržela v paměti jako objekty Pythonu."""
+    query = f"SELECT * FROM {_sql_name(schema)}.{_sql_name(table)}" + (f" WHERE {where}" if where else "")
+    cursor = conn.cursor()
+    cursor.execute(query)
+    desc = cursor.description
+    parts = []
+    while rows := cursor.fetchmany(batch_size):
+        columns = list(zip(*rows, strict=True))
+        parts.append(pa.table({d[0]: _sql_column(list(c), d) for d, c in zip(desc, columns, strict=True)}))
+    if not parts:
+        return pa.table({d[0]: _sql_column([], d) for d in desc})
+    return pa.concat_tables(parts)
+
+
+def time_filter(column: str, start: str = "", end: str = "") -> str:
+    """Podmínka pro část tabulky: start <= čas < end (prázdný end = bez horní hranice), přes TRY_CONVERT,
+    takže funguje i pro čas uložený jako text. start a end ve formátu RRRR-MM-DD nebo RRRR-MM-DD HH:MM."""
+    if not column:
+        return ""
+    col = f"TRY_CONVERT(datetime2, {_sql_name(column)})"
+    parts = []
+    for value, op in ((start, ">="), (end, "<")):
+        if value:
+            try:
+                datetime.fromisoformat(value)
+            except ValueError:
+                raise ValueError(f"time_from a time_to ve formátu RRRR-MM-DD nebo RRRR-MM-DD HH:MM, ne {value!r}.") from None
+            parts.append(f"{col} {op} '{value}'")
+    if not parts:
+        raise ValueError("U time_column vyplňte time_from nebo time_to.")
+    return " AND ".join(parts)
+
+
+def check_time_column(conn, schema: str, table: str, column: str) -> dict:
+    """Kolik řádků by se při načítání po částech nenačetlo: čas je prázdný nebo není ve formátu RRRR-MM-DD…
+    (nebo ho SQL nepřevede na datum). Čte jen počty, ne data."""
+    col = _sql_name(column)
+    cursor = conn.cursor()
+    cursor.execute(
+        f"SELECT COUNT(*), "
+        f"SUM(CASE WHEN {col} IS NULL THEN 1 ELSE 0 END), "
+        f"SUM(CASE WHEN {col} IS NOT NULL AND (CAST({col} AS nvarchar(50)) NOT LIKE "
+        f"'[12][0-9][0-9][0-9]-[01][0-9]-[0-3][0-9]%' OR TRY_CONVERT(datetime2, {col}) IS NULL) THEN 1 ELSE 0 END), "
+        f"MIN(TRY_CONVERT(datetime2, {col})), MAX(TRY_CONVERT(datetime2, {col})) "
+        f"FROM {_sql_name(schema)}.{_sql_name(table)}"
+    )
+    total, nulls, bad, first, last = cursor.fetchone()
+    return {"rows": total, "null": nulls or 0, "bad_format": bad or 0, "min": first, "max": last}
+
+
+def ingest_sql(run: tuple, source: str, server: str, database: str, schema: str, tables: list, where: str = "",
+               time_column: str = "", time_from: str = "", time_to: str = "", watermark_column: str = "") -> list:
+    """Vybrané tabulky z Fabric SQL nebo Azure SQL do bronze.<tabulka malými>, každá po dávkách.
+    Část tabulky podle času: time_column, time_from (včetně), time_to (bez). where je volitelná další podmínka.
+    watermark_to se počítá z watermark_column, jinak z time_column."""
+    conditions = [c for c in (time_filter(time_column, time_from, time_to), where) if c]
+    condition = " AND ".join(f"({c})" for c in conditions)
+    conn = {}
+    statuses = []
+    for table in tables:
+        name = table.lower()
+
+        def read(t: str = table) -> tuple:
+            if "conn" not in conn:
+                conn["conn"] = sql_connection(server, database)
+            return read_sql(conn["conn"], schema, t, condition), None
+
+        statuses.append(ingest_table(read, source, name, f"bronze.{name}", run,
+                                     watermark_column=watermark_column or time_column))
+    return statuses
+
 
 # METADATA ********************
 
@@ -707,6 +981,9 @@ common = SimpleNamespace(
     csv_to_table=csv_to_table, json_to_table=json_to_table, columns_to_rows=columns_to_rows,
     bronze_columns=bronze_columns, count_run_rows=count_run_rows, find_column=find_column, run_max=run_max,
     write_bronze=write_bronze,
+    # Bronze ingest a SQL
+    ingest_table=ingest_table, ingest_files=ingest_files, ingest_api=ingest_api, ingest_sql=ingest_sql, finish=finish,
+    sql_connection=sql_connection, read_sql=read_sql, time_filter=time_filter, check_time_column=check_time_column,
     # Silver
     ingested_at_utc=ingested_at_utc, read_bronze=read_bronze, source_timezone=source_timezone, to_utc=to_utc,
     clean_text=clean_text, to_bool=to_bool, hmac_key=hmac_key, pseudonymize=pseudonymize,
