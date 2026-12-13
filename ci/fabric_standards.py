@@ -172,7 +172,7 @@ else:
         cells = [c.replace("|", "\\|") for c in (path, msg)]
         rows.append(f"| `{cells[0]}` | {no or ''} | {('❌ ' if enforced else '⚠️ ') + cells[1]} |")
     if not enforced:
-        rows += ["", "Zatím jen varování, kontrola PR neblokuje."]
+        rows += ["", "Jen varování, repozitář má `enforce-fabric-standards: false`."]
 
 with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
     f.write("\n".join(rows) + "\n")

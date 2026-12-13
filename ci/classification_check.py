@@ -162,7 +162,7 @@ else:
         cells = [c.replace("|", "\\|") for c in (path, msg)]
         rows.append(f"| `{cells[0]}` | {('❌ ' if enforced else '⚠️ ') + cells[1]} |")
     if not enforced:
-        rows += ["", "Zatím jen varování, kontrola PR neblokuje."]
+        rows += ["", "Jen varování, repozitář má `enforce-classification: false`."]
 
 summary = os.environ.get("GITHUB_STEP_SUMMARY")
 if summary:
