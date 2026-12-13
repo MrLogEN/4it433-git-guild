@@ -99,18 +99,7 @@ jobs:
         run: |
           if [ ! -f ruff.toml ] && [ ! -f .ruff.toml ] && ! grep -qs '^\[tool.ruff' pyproject.toml; then
             echo "Repozitář nemá vlastní konfiguraci ruffu, použije se výchozí konfigurace guildy."
-            cat > ruff.toml <<'EOF'
-          target-version = "py311"
-          line-length = 120
-          extend-exclude = [".venv"]
-          builtins = ["notebookutils", "mssparkutils", "display", "spark"]
-
-          [lint]
-          select = ["E4", "E7", "E9", "F", "B"]
-
-          [lint.per-file-ignores]
-          "fabric/**/notebook-content.py" = ["E402", "B018", "F811"]
-          EOF
+            cp .guild/ci/ruff.toml ruff.toml
           fi
 
       - name: Ruff
@@ -125,33 +114,7 @@ jobs:
           fi
           export FILE_COUNT="${#files[@]}"
 
-          python3 - <<'EOF'
-          import json, os, sys
-
-          def prop(v):  # escapování hodnot ve workflow commands
-              return str(v).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A").replace(":", "%3A").replace(",", "%2C")
-
-          root = os.getcwd() + os.sep
-          errors = json.load(open("ruff.json"))
-          rows = ["### Lint (ruff)", "", f"Zkontrolované změněné soubory: {os.environ['FILE_COUNT']}", ""]
-          if not errors:
-              rows.append("✅ Bez chyb.")
-          else:
-              rows += ["| Soubor | Řádek | Pravidlo | Popis |", "| --- | --- | --- | --- |"]
-              for e in errors:
-                  path = e["filename"].removeprefix(root)
-                  row, code = e["location"]["row"], e["code"] or "syntax"
-                  msg = e["message"].replace("%", "%25").replace("\n", "%0A")
-                  print(f"::error file={prop(path)},line={row},col={e['location']['column']},title=Ruff {code}::{msg}")
-                  cells = [c.replace("|", "\\|").replace("\n", " ") for c in (path, code, e["message"])]
-                  rows.append(f"| `{cells[0]}` | {row} | {cells[1]} | {cells[2]} |")
-
-          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
-              out.write("\n".join(rows) + "\n")
-
-          if errors:
-              sys.exit(f"Chyb v lintu: {len(errors)}")
-          EOF
+          python3 .guild/ci/ruff_report.py
 
   commit-messages:
     name: Zprávy commitů (konvence)
@@ -242,47 +205,16 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
+      # Skripty guildy z verze, ve které je tato workflow (ne z repozitáře týmu).
+      - uses: actions/checkout@v6
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .guild
+
       - name: Kontrola nadpisů v README.md
         run: |
-          python3 - <<'EOF'
-          import os, re, sys
-
-          # Seznam od T7 (issue #9, úkol 3). Kontroluje se jen přítomnost nadpisu
-          # druhé úrovně v přesném znění, ne obsah sekce ani pořadí.
-          REQUIRED = [
-              "Tým", "Architektura", "Zdroje dat", "Sběr dat a kapacita", "Tabulky",
-              "Kvalita dat", "Provoz", "Přístupy a osobní údaje", "Business otázky",
-              "Volby v rámci standardu", "Odchylky od standardu", "Předpoklady",
-              "Kontrola", "Použití AI", "Milníky",
-          ]
-          enforced = os.environ["ENFORCE_README"] == "true"
-          level = "error" if enforced else "warning"
-          rows = ["### Povinné sekce README", "",
-                  "Seznam sekcí: https://github.com/MrLogEN/4it433-git-guild/issues/9", ""]
-
-          if not os.path.isfile("README.md"):
-              missing = REQUIRED
-              print(f"::{level} title=README::V kořeni repozitáře chybí README.md.")
-              rows.append(("❌" if enforced else "⚠️") + " V kořeni repozitáře chybí `README.md`.")
-          else:
-              text = open("README.md", encoding="utf-8").read()
-              text = re.sub(r"^(```|~~~).*?^\1", "", text, flags=re.M | re.S)  # bez bloků kódu
-              found = {m.group(1).strip() for m in re.finditer(r"^##[ \t]+(.+?)[ \t#]*$", text, re.M)}
-              missing = [s for s in REQUIRED if s not in found]
-              rows += ["| Sekce | Výsledek |", "| --- | --- |"]
-              for s in REQUIRED:
-                  ok = s not in missing
-                  rows.append(f"| `## {s}` | {'✅' if ok else ('❌ chybí' if enforced else '⚠️ chybí')} |")
-              if missing:
-                  rows += ["", "Doplňte chybějící nadpisy přesně v tomto znění. Sekce bez obsahu může mít text „Zatím nevyplněno“."]
-                  print(f"::{level} file=README.md,title=README::Chybí sekce: {', '.join(missing)}")
-
-          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
-              out.write("\n".join(rows) + "\n")
-
-          if missing and enforced:
-              sys.exit(f"Chybějících povinných sekcí README: {len(missing)}")
-          EOF
+          python3 .guild/ci/readme_sections.py
 
   # Jediná kontrola, kterou vyžaduje ruleset pro main (guild / Výsledek).
   # Nepřejmenovávej ji. Novou kontrolu přidej do needs a do názvů níže.

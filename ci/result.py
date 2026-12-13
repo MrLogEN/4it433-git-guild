@@ -7,6 +7,7 @@ names = {
     "lint": "Lint (ruff)",
     "commit-messages": "Zprávy commitů (konvence)",
     "source-branch": "Zdrojová větev PR do main",
+    "readme-sections": "Povinné sekce README",
     "fabric-standards": "Standardy Fabricu",
 }
 labels = {"success": "✅ prošla", "failure": "❌ selhala", "cancelled": "⚠️ zrušena", "skipped": "⏭️ netýká se"}
