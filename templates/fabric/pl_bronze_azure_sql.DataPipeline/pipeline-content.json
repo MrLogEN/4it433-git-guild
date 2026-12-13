@@ -1,0 +1,107 @@
+{
+  "properties": {
+    "description": "Azure SQL po tabulkách notebookem (nb_ingest_azure_sql), alternativa ke Copy jobu. Velké tabulky po částech podle času, každá část jen jednou. Bez plánu, opakování vypnuté.",
+    "parameters": {
+      "lakehouse": {
+        "type": "string",
+        "defaultValue": "lh_team_00"
+      },
+      "source_tables": {
+        "type": "string",
+        "defaultValue": ""
+      },
+      "time_column": {
+        "type": "string",
+        "defaultValue": ""
+      },
+      "time_from": {
+        "type": "string",
+        "defaultValue": ""
+      },
+      "time_to": {
+        "type": "string",
+        "defaultValue": ""
+      },
+      "sql_where": {
+        "type": "string",
+        "defaultValue": ""
+      }
+    },
+    "activities": [
+      {
+        "name": "nb_ingest_azure_sql",
+        "type": "TridentNotebook",
+        "dependsOn": [],
+        "policy": {
+          "timeout": "0.02:00:00",
+          "retry": 0,
+          "retryIntervalInSeconds": 300,
+          "secureInput": false,
+          "secureOutput": false
+        },
+        "typeProperties": {
+          "notebookId": "09525f4e-8863-4036-9465-a4f3c8d75d91",
+          "workspaceId": "00000000-0000-0000-0000-000000000000",
+          "parameters": {
+            "lakehouse": {
+              "value": {
+                "value": "@pipeline().parameters.lakehouse",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "run_id": {
+              "value": {
+                "value": "@pipeline().RunId",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "run_date": {
+              "value": {
+                "value": "@formatDateTime(utcNow(), 'yyyy-MM-dd')",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "source_tables": {
+              "value": {
+                "value": "@pipeline().parameters.source_tables",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "time_column": {
+              "value": {
+                "value": "@pipeline().parameters.time_column",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "time_from": {
+              "value": {
+                "value": "@pipeline().parameters.time_from",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "time_to": {
+              "value": {
+                "value": "@pipeline().parameters.time_to",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "sql_where": {
+              "value": {
+                "value": "@pipeline().parameters.sql_where",
+                "type": "Expression"
+              },
+              "type": "string"
+            }
+          }
+        }
+      }
+    ]
+  }
+}
