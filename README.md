@@ -28,6 +28,9 @@ Co se kontroluje:
 | Lint (ruff) | Chyby v Python kódu a v noteboocích (`notebook-content.py`). Jen v souborech, které PR přidal nebo změnil, celý soubor |
 | Zprávy commitů | Název PR a zprávy commitů podle [konvence](standards/commit.md) |
 | Zdrojová větev PR do main | PR do `main` jde jen z `dev` podle [modelu větví](standards/model_vetvi.md) |
+| Standardy Fabricu | V souborech, které PR přidal nebo změnil: názvy položek Fabricu (`lh_`, `nb_`, `pl_`, `cj_`, `env_`) a tabulek (`bronze.`, `silver.`, `meta.`) podle [konvence](standards/pojmenovani_tabulek.md), zápis do jiného schématu (`dbo.`), Spark v noteboocích. U notebooků se čte jen kód, komentáře a docstringy ne. Dále `run_id` v parametrech notebooků `nb_ingest_*`, datové soubory (`*.parquet`, `*.csv`) v repozitáři. Zatím jen varuje |
+| Povinné sekce README | Nadpisy `## …` povinných sekcí v `README.md` podle [seznamu T7](https://github.com/MrLogEN/4it433-git-guild/issues/9). Kontroluje se jen přítomnost nadpisu, ne obsah. Zatím jen varuje |
+| Klasifikace sloupců | Klasifikační soubory `docs/klasifikace/<tabulka>.yml`, které PR přidal nebo změnil, podle [governance, sekce 1](standards/governance.md): třída a metoda u každého sloupce, podtyp a zákaz `keep` u `personal`, `target` a `domain` podle metody jako text, názvy malými písmeny, duplicitní klíče v YAML. Zatím jen varuje |
 | Výsledek | Souhrn všech kontrol v jedné tabulce. Selže, když selhala kterákoli kontrola výše. Tuto jedinou kontrolu vyžaduje ruleset pro `main` |
 
 Výsledky najdete na dvou místech:
@@ -42,7 +45,10 @@ Když kontrola neprojde, PR dostane červený křížek. S rulesetem pro `main` 
 Nastavení v `pr_check.yaml`:
 
 - `enforce-pr-title` je v šabloně `true`: název PR mimo konvenci kontrolu shodí. Opravíte ho přejmenováním PR, kontroly se spustí znovu.
+- `enforce-readme-sections` je výchozí `false`: chybějící sekce README zatím jen vyvolá varování. Až se guilda dohodne, týmy přidají do `pr_check.yaml` řádek `enforce-readme-sections: true`.
 - `enforce-commit-messages` je v šabloně `true`: zpráva commitu mimo [konvenci](standards/commit.md) kontrolu shodí a PR do `main` nepůjde sloučit. Kontrola běží i při pushi do `dev`, takže chybu uvidíte hned po commitu. Opravu popisuje [model větví](standards/model_vetvi.md#oprava-zprávy-commitu-v-dev).
+- `enforce-fabric-standards` je výchozí `false`: porušení standardů Fabricu zatím jen vyvolá varování. Až se guilda dohodne, týmy přidají do `pr_check.yaml` řádek `enforce-fabric-standards: true`.
+- `enforce-classification` je výchozí `false`: chyba v klasifikaci sloupců zatím jen vyvolá varování. Až se guilda dohodne, týmy přidají do `pr_check.yaml` řádek `enforce-classification: true`.
 - Vlastní nastavení ruffu dáte do `ruff.toml` v kořeni repozitáře. Bez něj se použije výchozí konfigurace guildy.
 
 ## Navrhování změn

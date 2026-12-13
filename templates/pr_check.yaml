@@ -21,7 +21,7 @@ concurrency:
 jobs:
   guild:
     if: github.event_name == 'pull_request'
-    uses: MrLogEN/4it433-git-guild/.github/workflows/pr_check.yaml@v1
+    uses: MrLogEN/4it433-git-guild/.github/workflows/pr_check.yaml@v2
     with:
       enforce-pr-title: true           # chybný název PR blokuje, opraví se úpravou názvu
       enforce-commit-messages: true    # chybná zpráva commitu blokuje, opraví se podle model_vetvi.md
@@ -30,4 +30,4 @@ jobs:
   # nepletl s kontrolami PR na stejném commitu (povinné kontroly v rulesetu).
   guild-push:
     if: github.event_name == 'push'
-    uses: MrLogEN/4it433-git-guild/.github/workflows/pr_check.yaml@v1
+    uses: MrLogEN/4it433-git-guild/.github/workflows/pr_check.yaml@v2
