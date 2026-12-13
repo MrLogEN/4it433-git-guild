@@ -28,6 +28,7 @@ Co se kontroluje:
 | Lint (ruff) | Chyby v Python kódu a v noteboocích (`notebook-content.py`). Jen v souborech, které PR přidal nebo změnil, celý soubor |
 | Zprávy commitů | Název PR a zprávy commitů podle [konvence](standards/commit.md) |
 | Zdrojová větev PR do main | PR do `main` jde jen z `dev` podle [modelu větví](standards/model_vetvi.md) |
+| Povinné sekce README | Nadpisy `## …` povinných sekcí v `README.md` podle [seznamu T7](https://github.com/MrLogEN/4it433-git-guild/issues/9). Kontroluje se jen přítomnost nadpisu, ne obsah. Zatím jen varuje |
 | Výsledek | Souhrn všech kontrol v jedné tabulce. Selže, když selhala kterákoli kontrola výše. Tuto jedinou kontrolu vyžaduje ruleset pro `main` |
 
 Výsledky najdete na dvou místech:
@@ -42,6 +43,7 @@ Když kontrola neprojde, PR dostane červený křížek. S rulesetem pro `main` 
 Nastavení v `pr_check.yaml`:
 
 - `enforce-pr-title` je v šabloně `true`: název PR mimo konvenci kontrolu shodí. Opravíte ho přejmenováním PR, kontroly se spustí znovu.
+- `enforce-readme-sections` je výchozí `false`: chybějící sekce README zatím jen vyvolá varování. Až se guilda dohodne, týmy přidají do `pr_check.yaml` řádek `enforce-readme-sections: true`.
 - `enforce-commit-messages` je v šabloně `true`: zpráva commitu mimo [konvenci](standards/commit.md) kontrolu shodí a PR do `main` nepůjde sloučit. Kontrola běží i při pushi do `dev`, takže chybu uvidíte hned po commitu. Opravu popisuje [model větví](standards/model_vetvi.md#oprava-zprávy-commitu-v-dev).
 - Vlastní nastavení ruffu dáte do `ruff.toml` v kořeni repozitáře. Bez něj se použije výchozí konfigurace guildy.
 
