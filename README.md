@@ -2,7 +2,7 @@
 Závazná pravidla pro studenty předmětu 4IT433 při práci v MS Fabric a na GitHubu.
 
 ## Platnost
-Platná jsou pouze pravidla, která jsou ve větvi `main` ve složce `standards/`. Složka `dpp-silver-standard/` je návrh guildy Silver a závazná není.
+Platná jsou pouze pravidla, která jsou ve větvi `main` ve složce `standards/`.
 
 | Standard | Obsah |
 | --- | --- |
