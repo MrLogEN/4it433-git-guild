@@ -1,0 +1,56 @@
+{
+  "properties": {
+    "description": "Snímky GTFS a seznamu zastávek PID v jednom běhu (nb_bronze_load). Spustit 2×: před a po 13. 12. Bez plánu, opakování vypnuté.",
+    "parameters": {
+      "lakehouse": {
+        "type": "string",
+        "defaultValue": "lh_team_00"
+      }
+    },
+    "activities": [
+      {
+        "name": "nb_bronze_load",
+        "type": "TridentNotebook",
+        "dependsOn": [],
+        "policy": {
+          "timeout": "0.02:00:00",
+          "retry": 0,
+          "retryIntervalInSeconds": 300,
+          "secureInput": false,
+          "secureOutput": false
+        },
+        "typeProperties": {
+          "notebookId": "6dacf6e4-0a03-4e2f-99d4-474c9c6aa6ed",
+          "workspaceId": "00000000-0000-0000-0000-000000000000",
+          "parameters": {
+            "lakehouse": {
+              "value": {
+                "value": "@pipeline().parameters.lakehouse",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "run_id": {
+              "value": {
+                "value": "@pipeline().RunId",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "run_date": {
+              "value": {
+                "value": "@formatDateTime(utcNow(), 'yyyy-MM-dd')",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "sources": {
+              "value": "gtfs,pid",
+              "type": "string"
+            }
+          }
+        }
+      }
+    ]
+  }
+}
