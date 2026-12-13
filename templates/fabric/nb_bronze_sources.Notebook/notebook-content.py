@@ -20,7 +20,7 @@
 # po každé změně. Notebook tabulku vždy celou přepíše, `meta.sources` je nastavení, ne Bronze data.
 #
 # - Hodnoty `None` s poznámkou `doplňte` tým vyplní sám, guilda je neověřila.
-# - `tz_verified` navíc ke kap. 6 potřebuje Silver (`standards/silver.md`, Typy a časy).
+# - `tz_verified` navíc ke kap. 6 potřebuje Silver (`standards/silver.md`, kap. 3).
 # - Tokeny, hesla ani připojovací řetězce sem nepatří.
 
 # CELL ********************
