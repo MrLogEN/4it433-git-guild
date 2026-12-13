@@ -19,6 +19,10 @@ on:
         description: "true = porušení pojmenování a pravidel pro notebooky a data PR zablokuje, false = jen varování"
         type: boolean
         default: false
+      enforce-classification:
+        description: "true = chyba v klasifikaci sloupců (docs/klasifikace/*.yml) PR zablokuje, false = jen varování"
+        type: boolean
+        default: false
     outputs:
       failed-checks:
         description: "Kontroly guildy, které neprošly, oddělené čárkou. Prázdné = všechny prošly."
@@ -216,12 +220,39 @@ jobs:
         run: |
           python3 .guild/ci/readme_sections.py
 
+  classification:
+    name: Klasifikace sloupců
+    runs-on: ubuntu-latest
+    # Jako lint: jen klasifikační soubory, které PR přidal nebo změnil.
+    if: github.event_name == 'pull_request'
+    env:
+      BASE: ${{ github.event.pull_request.base.sha }}
+      HEAD: ${{ github.event.pull_request.head.sha }}
+      ENFORCE_CLASSIFICATION: ${{ inputs.enforce-classification }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0   # diff proti společnému předkovi base a head
+
+      # Skripty guildy z verze, ve které je tato workflow (ne z repozitáře týmu).
+      - uses: actions/checkout@v6
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .guild
+
+      - name: Klasifikace podle governance, sekce 1
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet pyyaml==6.0.3
+          "$RUNNER_TEMP/venv/bin/python" .guild/ci/classification_check.py
+
   # Jediná kontrola, kterou vyžaduje ruleset pro main (guild / Výsledek).
   # Nepřejmenovávej ji. Novou kontrolu přidej do needs a do názvů níže.
   result:
     name: Výsledek
     runs-on: ubuntu-latest
-    needs: [secrets, lint, commit-messages, source-branch, readme-sections, fabric-standards]
+    needs: [secrets, lint, commit-messages, source-branch, readme-sections, fabric-standards, classification]
     if: ${{ !cancelled() }}   # běží i po selhání jiné kontroly, přeskočená kontrola nevadí
     outputs:
       failed: ${{ steps.summary.outputs.failed }}
