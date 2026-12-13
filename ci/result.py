@@ -8,6 +8,7 @@ names = {
     "commit-messages": "Zprávy commitů (konvence)",
     "source-branch": "Zdrojová větev PR do main",
     "fabric-standards": "Standardy Fabricu",
+    "classification": "Klasifikace sloupců",
 }
 labels = {"success": "✅ prošla", "failure": "❌ selhala", "cancelled": "⚠️ zrušena", "skipped": "⏭️ netýká se"}
 
