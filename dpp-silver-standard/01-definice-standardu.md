@@ -80,8 +80,11 @@ Cizí klíč musí mít stejný název jako klíč v cílové tabulce. Vazba na 
 | `_ingested_at` | Čas načtení hlavního vstupu do Bronze v UTC. |
 | `_dq_issues` | Kódy méně závažných porušení. Hodnota `NULL` značí řádek bez nálezu. |
 | `_valid_from`, `_valid_to` | Interval platnosti verze SCD2 podle [kapitoly 6](#6-historizace). |
+| `_is_current` | Příznak aktuální verze SCD2. Platí `_is_current = (_valid_to IS NULL)`, soulad hlídá pravidlo `hist_current_flag_mismatch`. [Review 4, strana 9](Podklady%20a%20materialy/Guildy_a_squady_review4.pdf#page=9) |
 | `_tz_verified` | Příznak ověření časové zóny u zdrojů s nejistou interpretací času. |
 | `run_id` v `meta.run_log`, `meta.dq_results` a `meta.dq_issue` | Identifikátor běhu, který provedl zápis nebo kontrolu. |
+
+Tabulky `meta.run_log` a `meta.sources` jsou společné s Bronze a jejich strukturu určuje [standard Bronze](https://github.com/MrLogEN/4it433-git-guild/blob/main/standards/bronze.md). Silver do nich zapisuje podle stejných pravidel.
 
 U odvozené tabulky se musí zdokumentovat hlavní vstup. Log transformačního běhu musí zachytit identifikátory všech použitých vstupních dávek.
 
@@ -161,7 +164,7 @@ Pokud mezi rozdílnými řádky rozhodlo pomocné kritérium, zapíše se `dup_t
 
 ### 5.1 Povinné kontroly kvality
 
-Před zápisem se musí u každé tabulky ověřit unikátnost klíče, povinné hodnoty, typy, rozhodné vazby, hodnoty číselníků a očekávaný objem dávky. Každé aktivní pravidlo musí mít jednoznačný kód v `snake_case`, cílovou tabulku, podmínku, závažnost, reakci a odpovědnou doménu. Opravy a prahy bez doloženého podkladu zůstávají k ověření. [Kontroly jednotlivých tabulek](06-datovy-model-silver.md#3-silver-table-catalog)
+Před zápisem se musí u každé tabulky ověřit unikátnost klíče, povinné hodnoty, typy, rozhodné vazby, hodnoty číselníků a očekávaný objem dávky. Každé aktivní pravidlo musí mít jednoznačný kód v `snake_case`, cílovou tabulku, podmínku, závažnost, reakci a odpovědnou doménu. Opravy a prahy bez doloženého podkladu zůstávají k ověření. [Kontroly jednotlivých tabulek](06-datovy-model-silver.md#3-silver-table-catalog) · [Registr pravidel DQ](07-dq-pravidla.md)
 
 ### 5.2 Reakce při porušení pravidla
 
@@ -196,7 +199,7 @@ Logy a výsledky DQ obsahují kódy, počty a povolené technické klíče. Při
 
 ### 6.1 Interval platnosti SCD2
 
-Klíčem verze je identita entity a `_valid_from`. Platnost se vyjadřuje intervalem `[_valid_from, _valid_to)` se zahrnutým začátkem a vyloučeným koncem. Otevřená verze má v `_valid_to` hodnotu `NULL`. Při změně se konec předchozí verze nastaví na začátek nové verze.
+Klíčem verze je identita entity a `_valid_from`. Platnost se vyjadřuje intervalem `[_valid_from, _valid_to)` se zahrnutým začátkem a vyloučeným koncem. Otevřená verze má v `_valid_to` hodnotu `NULL` a `_is_current = true`. Při změně se konec předchozí verze nastaví na začátek nové verze a její `_is_current` na `false`.
 
 Časový JOIN musí spojit stejnou identitu a vybrat verzi, jejíž interval obsahuje okamžik události `t`.
 
@@ -204,7 +207,7 @@ Klíčem verze je identita entity a `_valid_from`. Platnost se vyjadřuje interv
 _valid_from <= t AND (_valid_to IS NULL OR t < _valid_to)
 ```
 
-Kontrola DQ musí pro každou identitu ověřit, že se intervaly nepřekrývají, uzavřené intervaly mají kladnou délku a nejvýše jedna verze je otevřená.
+Kontrola DQ musí pro každou identitu ověřit, že se intervaly nepřekrývají, uzavřené intervaly mají kladnou délku, nejvýše jedna verze je otevřená a `_is_current` odpovídá `_valid_to IS NULL`.
 
 ### 6.2 Historizace podle zdroje
 
@@ -276,6 +279,7 @@ Analytik čte povolené pseudonymizované tabulky. Přístupy k původním osobn
 | --- | --- |
 | [Sjednocený relační model](06-datovy-model-silver.md#2-detailní-jednotný-relační-model) | Entity, klíče, kardinality a spoje mezi doménami. |
 | [Silver Table Catalog](06-datovy-model-silver.md#3-silver-table-catalog) | Zrno, zdroje, rozsah core/optional, SCD2 a specifické kontroly kvality. |
+| [Registr pravidel DQ](07-dq-pravidla.md) | Kódy pravidel pro `meta.dq_rule`, podmínky, závažnost, reakce a odpovědné domény po tabulkách. |
 | [Business definice](06-datovy-model-silver.md#4-business-definice) a [pokrytí otázek](06-datovy-model-silver.md#5-pokrytí-business-otázek) | Význam pojmů, jednotné výpočty a použitelnost podle dostupnosti dat. |
 | [Požadavky na Bronze](03-pozadavky-na-bronze.md) a [Bronze v1](https://github.com/MrLogEN/4it433-git-guild/blob/main/standards/bronze.md) | Vstupní kontrakt, harmonogram ingestu a deklarovaný rozsah zdrojů. |
 | [Otevřené body z výstupů](Otevřené%20body%20z%20výstupů%20-%20milník3.md) | Omezení dat a připomínky squadů před sjednocením modelu. |
