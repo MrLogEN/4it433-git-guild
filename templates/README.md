@@ -27,13 +27,13 @@ Další soubory pro týmové repozitáře (postup zapojení je v [hlavním READM
 
 | Položka | Co dělá |
 | --- | --- |
-| [`nb_common`](fabric/nb_common.Notebook/notebook-content.py) | Sdílené funkce. Společné: `log_run` (řádek do `meta.run_log`), `safe_error` a `print_error`. Bronze: `fetch_raw` (surový soubor do `Files/raw/`), `write_bronze` (technické sloupce a append). Silver: čtení z Bronze, převod času, pseudonymizace (HMAC), DQ pravidla, MERGE a watermark. |
+| [`nb_common`](fabric/nb_common.Notebook/notebook-content.py) | Sdílené funkce. Společné: `log_run` (řádek do `meta.run_log`), `safe_error` a `print_error`. Bronze: `fetch_raw` (surový soubor do `Files/raw/`), `write_bronze` (technické sloupce a append). Silver podle standardu Silver V2: čtení dokončených dávek Bronze, převod času i z textu se zachováním původní hodnoty a pravidly pro změnu času, pseudonymizace HMAC ve formátu `["v1", domain, hodnota]`, technický klíč a hash obsahu SHA-256, deduplikace, SCD2 (`build_hist`), DQ pravidla s reakcemi, `meta.dq_issue` a karanténou, MERGE a watermark. |
 | [`nb_ingest_openmeteo`](fabric/nb_ingest_openmeteo.Notebook/notebook-content.py) | Vzor ingestu z API: archiv počasí do `bronze.openmeteo_hourly`. |
 | [`nb_ingest_gtfs`](fabric/nb_ingest_gtfs.Notebook/notebook-content.py) | Vzor ingestu souboru: ZIP s GTFS do `bronze.gtfs_agency`, `gtfs_routes`, `gtfs_route_sub_agencies` a `gtfs_stops`, se sloupcem `_snapshot_date`. |
 | [`nb_bronze_run_log`](fabric/nb_bronze_run_log.Notebook/notebook-content.py) | Zápis běhu Copy jobu (Fabric SQL, Azure SQL) do `meta.run_log`: `rows_source` z výsledku Copy jobu, `rows_written` a `watermark_to` spočítá v Bronze. |
 | [`nb_bronze_migrace`](fabric/nb_bronze_migrace.Notebook/notebook-content.py) | Převod už načteného Fabric SQL (`dbo.bronze_*`, `_loaded_at`) do `bronze.<tabulka>` podle kap. 2.3: záloha, převod, kontrola počtů, úklid. |
 | [`nb_bronze_sources`](fabric/nb_bronze_sources.Notebook/notebook-content.py) | Vzor tabulky `meta.sources` se všemi zdroji ze standardu. |
-| [`nb_silver_cestujici`](fabric/nb_silver_cestujici.Notebook/notebook-content.py) | Vzor Silver notebooku: klasifikace podle [`classification_cestujici.yml`](classification_cestujici.yml), DQ před pseudonymizací, zápis do `silver.cestujici`. |
+| [`nb_silver_cestujici`](fabric/nb_silver_cestujici.Notebook/notebook-content.py) | Vzor Silver notebooku: pravidla DQ v `meta.dq_rule`, klasifikace podle [`classification_cestujici.yml`](classification_cestujici.yml), DQ před pseudonymizací, deduplikace, zápis do `silver.cestujici`. |
 | [`pl_ingest_gtfs`](fabric/pl_ingest_gtfs.DataPipeline/pipeline-content.json) | Pipeline pro `nb_ingest_gtfs`: předá `run_id` (`@pipeline().RunId`) a `run_date`. Bez plánu, opakování vypnuté. |
 | [`pl_silver`](fabric/pl_silver.DataPipeline/pipeline-content.json) | Pipeline pro Silver: spustí `nb_silver_cestujici`, další Silver notebooky se přidají jako další aktivity. |
 
@@ -46,7 +46,7 @@ Další soubory pro týmové repozitáře (postup zapojení je v [hlavním READM
 - Bronze data neopravuje. Názvy sloupců jsou jen malými písmeny a znaky, které Delta nepovolí, se nahradí podtržítkem. Vnořené objekty JSON zůstávají jako struktura, rozbalují se jen jednoduchá pole (`hourly`).
 - `_source` je kód zdroje a `_ingested_at` začátek běhu jako text ISO 8601 v UTC, stejně jako u Copy jobu. `_run_id` přichází z pipeline, při ručním spuštění je to nové `uuid4`. `_snapshot_date` mají jen GTFS a seznam zastávek PID, `_observed_at` se nepoužívá.
 - Surový soubor se uloží beze změny do `Files/raw/<zdroj>/<YYYY-MM-DD>/<původní_název>`. Když pro daný den už existuje, znovu se nestahuje.
-- `meta.run_log` má sloupce podle Bronze kap. 6. Sloupec s chybou se jmenuje `error_message`, stejně jako v `standards/silver.md`. `log_run` se volá ve `finally`, takže se zapíše i neúspěšný běh. Když nesedí `rows_source` a `rows_written`, stav je `WARNING`.
+- `meta.run_log` má sloupce podle Bronze kap. 6 a navíc `input_run_ids`: Silver do něj zapíše ID použitých dávek Bronze (`_run_id`) oddělená `;`, Bronze ho nechává prázdný. Sloupec s chybou se jmenuje `error_message`, stejně jako v `standards/silver.md`. `log_run` se volá ve `finally`, takže se zapíše i neúspěšný běh. Když nesedí `rows_source` a `rows_written`, stav je `WARNING`.
 - Do sloupce `error_message` se zapisuje jen typ chyby, u HTTP stavový kód, u databáze SQLSTATE a funkce, kde chyba vznikla. Text výjimky může obsahovat token z URL nebo osobní údaj, proto se nezapisuje ani nevypisuje. `print_error` vypíše do výstupu buňky stejný bezpečný text a řádky tracebacku bez textu výjimky. Notebook chybu vyhazuje jako `raise RuntimeError(common.safe_error(e)) from None`, aby původní text nevypsal ani Fabric.
 - Tajné hlavičky pro API: `common.fetch_raw(url, ..., secrets={"X-Api-Key": "nazev-tajemstvi"}, key_vault_url="https://<nazev>.vault.azure.net/")`. Hodnotu notebook načte z Key Vault pod identitou běhu a pošle ji jen přes HTTPS bez přesměrování. Veřejné hlavičky patří do `headers`.
 
@@ -55,7 +55,8 @@ Použití:
 1. Zkopírujte potřebné složky (vždy i `nb_common`) do složky s Fabric položkami ve svém repozitáři, commitněte je do `dev` a ve Fabricu klikněte v Source control na **Update**. Ve Fabricu ověřte, že buňka `%run nb_common` zůstala magic příkazem a že v ní není nic jiného.
 2. Spusťte `nb_bronze_sources`. Hodnoty označené `doplňte` vyplňte před tím.
 3. Ingest spouštějte jen tak často, jak určuje Bronze kap. 2. Notebooky řádky jen přidávají (append-only), každé spuštění zapíše do Bronze další kopii. Ze stejného důvodu mají pipeline vypnuté opakování (`retry`).
-4. Silver spouštějte až po doběhnutí Bronze. HMAC klíč je v Key Vault, pipeline dostane jen adresu trezoru a název tajemství.
+4. Silver spouštějte až po doběhnutí Bronze. `read_bronze` to ověří: dávka Bronze bez dokončeného běhu (`SUCCESS` nebo `WARNING`) v `meta.run_log` ukončí Silver chybou. U Copy jobu proto nejdřív zapište log přes `nb_bronze_run_log`. HMAC klíč je v Key Vault, pipeline dostane jen adresu trezoru a název tajemství.
+5. Pravidla DQ drží každý Silver notebook v seznamu `RULES` a zapíše je do `meta.dq_rule` přes `register_dq_rules`. Každé pravidlo má kód, podmínku, závažnost, reakci (`warning`, `set_null`, `quarantine`, `stop`) a odpovědnou doménu. Hodnotu `owner_domain` doplňte podle registru pravidel DQ.
 
 Existující Bronze tabulka s `_ingested_at` typu `timestamp` se před dalším appendem musí převést na text. `write_bronze` jinak skončí chybou.
 
