@@ -1,3 +1,4 @@
+import ast
 import os
 import re
 import subprocess
@@ -20,19 +21,30 @@ ITEMS = {
 ITEM_DIR = re.compile(rf"^(.+)\.({'|'.join(ITEMS)})$")
 DATA_EXT = (".parquet", ".csv")  # data se do Gitu necommitují (AGENTS.md, README)
 SCHEMAS = ("bronze", "silver", "meta")
-# bronze.x, silver.x, meta.x a cesty Tables/<schéma>/<tabulka>. Části f-stringů ({…}) se přeskočí.
-TABLE = re.compile(r"(?<![\w.])(bronze|silver|meta)\.(\w+)(?![{\w])")
+# Názvy tabulek se hledají jen v řetězcích kódu, ne v komentářích a docstrinzích.
+# bronze.x, silver.x, meta.x v libovolné velikosti písmen a cesty Tables/<schéma>/<tabulka>.
+# {} je vložená hodnota f-stringu (f"bronze.{t}"), ta se přeskočí.
+TABLE = re.compile(r"(?<![\w.])(bronze|silver|meta)\.(\w+)(?![{\w])", re.I)
 TABLE_PATH = re.compile(r"Tables/(\w+)/(\w+)(?![{\w])")
+# Jiné schéma (dbo.x) se hlásí jen u zápisu, čtení ze zdrojové SQL databáze (dbo) je v pořádku.
+# Zápis = řetězec <schéma>.<tabulka> v argumentu funkce, v klíčovém argumentu nebo v proměnné,
+# jejíž název to naznačuje (write_deltalake, append_table, target_table=, TARGET = …).
+WRITE = re.compile(r"write|append|save|insert|merge|target", re.I)
+WRITE_TABLE = re.compile(r"(\w+)\.(\w+|\{\})")
+# shortcut: soubory se poznají jen podle přípony z tohoto seznamu, při falešném nálezu ji doplňte.
+FILE_EXT = {"csv", "json", "geojson", "parquet", "txt", "zip", "xlsx", "xml", "py", "delta"}
 # Bronze (zásady, bod 5) a Silver (Notebook a běh): Python notebook bez Sparku.
 SPARK_META = re.compile(r'^# META\s+"(?:name|language_group)":\s*"synapse_pyspark"')
 SPARK_MAGIC = re.compile(r"^(?:# MAGIC\s+)?%%(?:sql|pyspark|spark|sparkr)\b")
-SPARK_CODE = re.compile(r"^\s*(?:import|from)\s+pyspark\b|\bspark\.(?:read|sql|table|createDataFrame|catalog)\b")
+SPARK = "notebook používá Spark, povolený je jen Python notebook"
 
 enforced = os.environ["ENFORCE_FABRIC"] == "true"
 level = "error" if enforced else "warning"
 findings = []  # (soubor, řádek, problém)
 
 def table_problem(schema, name):
+    if schema.lower() in SCHEMAS and schema not in SCHEMAS:
+        return f"schéma `{schema}` piš malými písmeny: `{schema.lower()}.{name}`"
     if schema not in SCHEMAS:
         return f"schéma `{schema}` není povolené, jen {', '.join(SCHEMAS)}"
     if not re.fullmatch(SNAKE, name):
@@ -40,6 +52,56 @@ def table_problem(schema, name):
     if re.match(r"(bronze|silver|meta)_", name):
         return f"`{schema}.{name}` opakuje prefix vrstvy, vrstvu určuje schéma"
     return None
+
+def code_strings(tree):
+    """(řádek, text, je to cíl zápisu) pro řetězce v kódu. Docstringy a komentáře v AST nejsou."""
+    def visit(node, write):
+        if isinstance(node, ast.Expr) and isinstance(node.value, (ast.Constant, ast.JoinedStr)):
+            return  # samostatný řetězec je docstring
+        if isinstance(node, ast.JoinedStr):
+            yield node.lineno, "".join(v.value if isinstance(v, ast.Constant) else "{}" for v in node.values), write
+            return
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            yield node.lineno, node.value, write
+            return
+        if isinstance(node, ast.Call):
+            func = node.func
+            write = write or bool(WRITE.search(getattr(func, "attr", None) or getattr(func, "id", "")))
+        elif isinstance(node, ast.keyword):
+            write = write or bool(WRITE.search(node.arg or ""))
+        elif isinstance(node, (ast.Assign, ast.AnnAssign)):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            write = write or any(WRITE.search(t.id) for t in targets if isinstance(t, ast.Name))
+        for child in ast.iter_child_nodes(node):
+            yield from visit(child, write)
+    yield from visit(tree, False)
+
+def uses_spark(node):
+    if isinstance(node, ast.Import):
+        return any(a.name.split(".")[0] == "pyspark" for a in node.names)
+    if isinstance(node, ast.ImportFrom):
+        return not node.level and (node.module or "").split(".")[0] == "pyspark"
+    return isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "spark"
+
+def notebook_problems(text):
+    """(řádek, problém) v obsahu notebooku."""
+    problems = [(no, SPARK) for no, line in enumerate(text.splitlines(), 1)
+                if SPARK_META.match(line) or SPARK_MAGIC.match(line)]
+    try:
+        tree = ast.parse(text)
+    except SyntaxError as e:
+        return problems + [(e.lineno, "soubor nejde přečíst jako Python, Spark a tabulky se nezkontrolovaly")]
+    problems += sorted({(n.lineno, SPARK) for n in ast.walk(tree) if uses_spark(n)})
+    for no, s, write in code_strings(tree):
+        hits = [(m.start(), m.groups()) for rx in (TABLE, TABLE_PATH) for m in rx.finditer(s)]
+        m = write and WRITE_TABLE.fullmatch(s)
+        if m and m.group(1).lower() not in SCHEMAS and m.group(2).lower() not in FILE_EXT:
+            hits.append((0, m.groups()))
+        for pos, (schema, name) in hits:
+            p = table_problem(schema, name.replace("{}", "x"))
+            if p:
+                problems.append((no + s[:pos].count("\n"), p))
+    return problems
 
 out = subprocess.run(["git", "diff", "-z", "--name-only", "--diff-filter=ACMR",
                       f"{os.environ['BASE']}...{os.environ['HEAD']}"],
@@ -61,17 +123,7 @@ for path in files:
     if not path.endswith(".Notebook/notebook-content.py"):
         continue
     text = open(path, encoding="utf-8").read()
-    for no, line in enumerate(text.splitlines(), 1):
-        if SPARK_META.match(line) or SPARK_MAGIC.match(line):
-            findings.append((path, no, "notebook používá Spark, povolený je jen Python notebook"))
-        elif not line.lstrip().startswith("#"):
-            if SPARK_CODE.search(line):
-                findings.append((path, no, "notebook používá Spark, povolený je jen Python notebook"))
-        for rx in (TABLE, TABLE_PATH):
-            for t in rx.finditer(line):
-                p = table_problem(*t.groups())
-                if p:
-                    findings.append((path, no, p))
+    findings += [(path, no, p) for no, p in notebook_problems(text)]
     # Bronze, kap. 4: _run_id přichází z pipeline jako parametr notebooku.
     item = path.split("/")[-2].removesuffix(".Notebook")
     if item.startswith("nb_ingest_"):

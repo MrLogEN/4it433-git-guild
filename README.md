@@ -28,7 +28,7 @@ Co se kontroluje:
 | Lint (ruff) | Chyby v Python kódu a v noteboocích (`notebook-content.py`). Jen v souborech, které PR přidal nebo změnil, celý soubor |
 | Zprávy commitů | Název PR a zprávy commitů podle [konvence](standards/commit.md) |
 | Zdrojová větev PR do main | PR do `main` jde jen z `dev` podle [modelu větví](standards/model_vetvi.md) |
-| Standardy Fabricu | V souborech, které PR přidal nebo změnil: názvy položek Fabricu (`lh_`, `nb_`, `pl_`, `cj_`, `env_`) a tabulek (`bronze.`, `silver.`, `meta.`) podle [konvence](standards/pojmenovani_tabulek.md), Spark v noteboocích, `run_id` v parametrech notebooků `nb_ingest_*`, datové soubory (`*.parquet`, `*.csv`) v repozitáři. Zatím jen varuje |
+| Standardy Fabricu | V souborech, které PR přidal nebo změnil: názvy položek Fabricu (`lh_`, `nb_`, `pl_`, `cj_`, `env_`) a tabulek (`bronze.`, `silver.`, `meta.`) podle [konvence](standards/pojmenovani_tabulek.md), zápis do jiného schématu (`dbo.`), Spark v noteboocích. U notebooků se čte jen kód, komentáře a docstringy ne. Dále `run_id` v parametrech notebooků `nb_ingest_*`, datové soubory (`*.parquet`, `*.csv`) v repozitáři. Zatím jen varuje |
 | Povinné sekce README | Nadpisy `## …` povinných sekcí v `README.md` podle [seznamu T7](https://github.com/MrLogEN/4it433-git-guild/issues/9). Kontroluje se jen přítomnost nadpisu, ne obsah. Zatím jen varuje |
 | Výsledek | Souhrn všech kontrol v jedné tabulce. Selže, když selhala kterákoli kontrola výše. Tuto jedinou kontrolu vyžaduje ruleset pro `main` |
 
