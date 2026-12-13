@@ -7,8 +7,7 @@ Rulesety odpovídají [modelu větví](../standards/model_vetvi.md): commity z F
 | Šablona | Co vynucuje |
 | --- | --- |
 | [`main-protection.json`](main-protection.json) | Blokuje force push do `main` a smazání větve, vyžaduje schválený PR pro změny, povoluje jen slučování přes merge commit a vyžaduje úspěšné kontroly guildy (kontrola `guild / Výsledek`). |
-| [`dev-protection.json`](dev-protection.json) | Blokuje force push do `dev` a smazání větve. PR nevyžaduje, aby šlo commitovat z Fabricu přes Source control. |
-| [`commit-message-format.json`](commit-message-format.json) | Kontroluje první řádek zpráv commitů na všech větvích. Vyžaduje, aby cílový repozitář podporoval **Restrict commit metadata**. |
+| [`dev-protection.json`](dev-protection.json) | Blokuje smazání větve `dev`. Force push povoluje, aby šlo [opravit zprávu commitu](../standards/model_vetvi.md#oprava-zprávy-commitu-v-dev). PR nevyžaduje, aby šlo commitovat z Fabricu přes Source control. |
 
 Další soubory pro týmové repozitáře (postup zapojení je v [hlavním README](../README.md#zapojení-kontrol-do-týmového-repozitáře)):
 
@@ -18,8 +17,55 @@ Další soubory pro týmové repozitáře (postup zapojení je v [hlavním READM
 | [`pull_request_template.md`](pull_request_template.md) | `.github/pull_request_template.md` | Šablona popisu PR s checklistem |
 | [`AGENTS.md`](AGENTS.md), [`CLAUDE.md`](CLAUDE.md) | kořen repozitáře | Pokyny pro AI asistenty podle pravidel guildy |
 | [`CODEOWNERS`](CODEOWNERS) | `.github/CODEOWNERS` | Code owneři, jejichž schválení vyžaduje ruleset pro `main` |
+| [`fabric/`](fabric/) | složka s Fabric položkami v repozitáři | Vzorové notebooky a pipeline pro Bronze a Silver, viz [níže](#vzorové-notebooky-a-pipeline) |
 
 Šablona pro `main` vyžaduje schválení od code ownera a schválení posledního pushnutí, které změnilo obsah PR, někým jiným než jeho autorem. Jedno schválení může splnit obě podmínky, pokud ho po posledním pushnutí udělí code owner, který tento push neprovedl.
+
+### Vzorové notebooky a pipeline
+
+Šablony podle [Bronze standardu](../standards/bronze.md), [standardu Silver](../standards/silver.md) a [governance](../standards/governance.md). Všechny notebooky jsou čistý Python bez Sparku a společné funkce berou z `nb_common`.
+
+| Položka | Co dělá |
+| --- | --- |
+| [`nb_common`](fabric/nb_common.Notebook/notebook-content.py) | Sdílené funkce. Společné: `log_run` (řádek do `meta.run_log`), `safe_error` a `print_error`. Bronze: `fetch_raw` (surový soubor do `Files/raw/`), `write_bronze` (technické sloupce a append). Silver: čtení z Bronze, převod času, pseudonymizace (HMAC), DQ pravidla, MERGE a watermark. |
+| [`nb_ingest_openmeteo`](fabric/nb_ingest_openmeteo.Notebook/notebook-content.py) | Vzor ingestu z API: archiv počasí do `bronze.openmeteo_hourly`. |
+| [`nb_ingest_gtfs`](fabric/nb_ingest_gtfs.Notebook/notebook-content.py) | Vzor ingestu souboru: ZIP s GTFS do `bronze.gtfs_agency`, `gtfs_routes`, `gtfs_route_sub_agencies` a `gtfs_stops`, se sloupcem `_snapshot_date`. |
+| [`nb_bronze_run_log`](fabric/nb_bronze_run_log.Notebook/notebook-content.py) | Zápis běhu Copy jobu (Fabric SQL, Azure SQL) do `meta.run_log`: `rows_source` z výsledku Copy jobu, `rows_written` a `watermark_to` spočítá v Bronze. |
+| [`nb_bronze_migrace`](fabric/nb_bronze_migrace.Notebook/notebook-content.py) | Převod už načteného Fabric SQL (`dbo.bronze_*`, `_loaded_at`) do `bronze.<tabulka>` podle kap. 2.3: záloha, převod, kontrola počtů, úklid. |
+| [`nb_bronze_sources`](fabric/nb_bronze_sources.Notebook/notebook-content.py) | Vzor tabulky `meta.sources` se všemi zdroji ze standardu. |
+| [`nb_silver_cestujici`](fabric/nb_silver_cestujici.Notebook/notebook-content.py) | Vzor Silver notebooku: klasifikace podle [`classification_cestujici.yml`](classification_cestujici.yml), DQ před pseudonymizací, zápis do `silver.cestujici`. |
+| [`pl_ingest_gtfs`](fabric/pl_ingest_gtfs.DataPipeline/pipeline-content.json) | Pipeline pro `nb_ingest_gtfs`: předá `run_id` (`@pipeline().RunId`) a `run_date`. Bez plánu, opakování vypnuté. |
+| [`pl_silver`](fabric/pl_silver.DataPipeline/pipeline-content.json) | Pipeline pro Silver: spustí `nb_silver_cestujici`, další Silver notebooky se přidají jako další aktivity. |
+
+**Jeden notebook na zdroj** (`nb_ingest_<zdroj>`, Bronze kap. 2). Pro další zdroje (`pid`, `nager`, `csu`, `praha`) zkopírujte bližší vzor a změňte URL, cílovou tabulku a převod odpovědi. Fabric SQL a Azure SQL se nenačítají notebookem, ale Copy jobem. Po každém běhu Copy jobu spusťte `nb_bronze_run_log`.
+
+**Jak notebook převezme funkce z `nb_common`:** Hned za buňkou parametrů je samostatná buňka s `%run nb_common`. Smí obsahovat jen tento jeden řádek: žádný další kód, komentář ani jiný magic příkaz, jinak Fabric skončí chybou `MagicUsageError: %run cannot run with other code or magic commands`. V další buňce je první řádek kódu `common = globals()["common"]` a funkce se volají jako `common.write_bronze(...)`. Přes `globals()` je to kvůli ruffu: funkce vložené přes `%run` by jinak hlásil jako nedefinované (F821).
+
+**Co šablony dodržují:**
+
+- Bronze data neopravuje. Názvy sloupců jsou jen malými písmeny a znaky, které Delta nepovolí, se nahradí podtržítkem. Vnořené objekty JSON zůstávají jako struktura, rozbalují se jen jednoduchá pole (`hourly`).
+- `_source` je kód zdroje a `_ingested_at` začátek běhu jako text ISO 8601 v UTC, stejně jako u Copy jobu. `_run_id` přichází z pipeline, při ručním spuštění je to nové `uuid4`. `_snapshot_date` mají jen GTFS a seznam zastávek PID, `_observed_at` se nepoužívá.
+- Surový soubor se uloží beze změny do `Files/raw/<zdroj>/<YYYY-MM-DD>/<původní_název>`. Když pro daný den už existuje, znovu se nestahuje.
+- `meta.run_log` má sloupce podle Bronze kap. 6. Sloupec s chybou se jmenuje `error_message`, stejně jako v `standards/silver.md`. `log_run` se volá ve `finally`, takže se zapíše i neúspěšný běh. Když nesedí `rows_source` a `rows_written`, stav je `WARNING`.
+- Do sloupce `error_message` se zapisuje jen typ chyby, u HTTP stavový kód, u databáze SQLSTATE a funkce, kde chyba vznikla. Text výjimky může obsahovat token z URL nebo osobní údaj, proto se nezapisuje ani nevypisuje. `print_error` vypíše do výstupu buňky stejný bezpečný text a řádky tracebacku bez textu výjimky. Notebook chybu vyhazuje jako `raise RuntimeError(common.safe_error(e)) from None`, aby původní text nevypsal ani Fabric.
+- Tajné hlavičky pro API: `common.fetch_raw(url, ..., secrets={"X-Api-Key": "nazev-tajemstvi"}, key_vault_url="https://<nazev>.vault.azure.net/")`. Hodnotu notebook načte z Key Vault pod identitou běhu a pošle ji jen přes HTTPS bez přesměrování. Veřejné hlavičky patří do `headers`.
+
+Použití:
+
+1. Zkopírujte potřebné složky (vždy i `nb_common`) do složky s Fabric položkami ve svém repozitáři, commitněte je do `dev` a ve Fabricu klikněte v Source control na **Update**. Ve Fabricu ověřte, že buňka `%run nb_common` zůstala magic příkazem a že v ní není nic jiného.
+2. Spusťte `nb_bronze_sources`. Hodnoty označené `doplňte` vyplňte před tím.
+3. Ingest spouštějte jen tak často, jak určuje Bronze kap. 2. Notebooky řádky jen přidávají (append-only), každé spuštění zapíše do Bronze další kopii. Ze stejného důvodu mají pipeline vypnuté opakování (`retry`).
+4. Silver spouštějte až po doběhnutí Bronze. HMAC klíč je v Key Vault, pipeline dostane jen adresu trezoru a název tajemství.
+
+Existující Bronze tabulka s `_ingested_at` typu `timestamp` se před dalším appendem musí převést na text. `write_bronze` jinak skončí chybou.
+
+#### Ruční opakování ingestu
+
+Automatický retry zůstává vypnutý (`retry: 0`) i u plánovaných běhů.
+
+1. Po skončení neúspěšného běhu najděte jeho `_run_id` a všechny cílové tabulky podle parametrů běhu a `meta.run_log`. U Copy jobu použijte ID z historie běhů a pokud záznam chybí, zapište ho přes `nb_bronze_run_log` s `copy_status = FAILED`.
+2. Z každé dotčené Bronze tabulky smažte pouze řádky s `_run_id` původního běhu, včetně tabulek se stavem `SUCCESS`. V Python notebooku použijte `DeltaTable.delete` s podmínkou `_run_id = '<ID původního běhu>'`. Ověřte, že tento běh v cílových tabulkách nezanechal řádky. Záznamy v `meta.run_log` nemažte.
+3. Ručně spusťte celý ingest se stejnými parametry zdroje (u Copy jobu včetně případné podmínky pro část tabulky) a novým `_run_id`. Pro soubory a API se použije datum nového běhu v UTC, nikoli soubor z předchozího dne.
 
 ### Formát zpráv commitů
 
@@ -42,6 +88,6 @@ Platné příklady: `docs: upřesnění pravidel`, `silver(model_1)!: změna sch
 
 ### Povinné kontroly v rulesetu pro `main`
 
-Ruleset pro `main` vyžaduje jedinou kontrolu `guild / Výsledek` z [`pr_check.yaml`](pr_check.yaml). Ta selže, když selhala kterákoli kontrola guildy: tajné klíče, lint, název PR (při `enforce-pr-title: true`, výchozí stav), zprávy commitů (jen při `enforce-commit-messages: true`) nebo zdrojová větev PR. PR do `main` pak nejde sloučit. Kontroly hlídají jen nový kód: gitleaks commity z PR, ruff soubory změněné v PR. Starý kód v nezměněných souborech merge nezablokuje.
+Ruleset pro `main` vyžaduje jedinou kontrolu `guild / Výsledek` z [`pr_check.yaml`](pr_check.yaml). Ta selže, když selhala kterákoli kontrola guildy: tajné klíče, lint, název PR (při `enforce-pr-title: true`, výchozí stav), zprávy commitů (při `enforce-commit-messages: true`, výchozí stav) nebo zdrojová větev PR. PR do `main` pak nejde sloučit. Kontroly hlídají jen nový kód: gitleaks commity z PR, ruff soubory změněné v PR. Starý kód v nezměněných souborech merge nezablokuje.
 
 **Ruleset pro `main` importujte až ve chvíli, kdy je `pr_check.yaml` v `dev` a kontroly v PR běží.** Jinak se kontrola `guild / Výsledek` nikdy neohlásí a žádný PR do `main` nepůjde sloučit. Job `guild` v `pr_check.yaml` nepřejmenovávejte, název kontroly by přestal sedět. Kontroly z pushe do `dev` se jmenují `guild-push / …` a ruleset je nevyžaduje.

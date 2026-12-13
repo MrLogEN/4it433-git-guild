@@ -1,0 +1,52 @@
+{
+  "properties": {
+    "description": "Stažení PID GTFS do Bronze. Spouští se ručně, dvakrát za kurz (před a po 13. 12.). Bez plánu, retry vypnuté.",
+    "parameters": {
+      "lakehouse": {
+        "type": "string",
+        "defaultValue": "lh_team_00"
+      }
+    },
+    "activities": [
+      {
+        "type": "TridentNotebook",
+        "typeProperties": {
+          "notebookId": "97d1e61c-db11-4646-bf85-e9f037d57d5d",
+          "workspaceId": "00000000-0000-0000-0000-000000000000",
+          "parameters": {
+            "lakehouse": {
+              "value": {
+                "value": "@pipeline().parameters.lakehouse",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "run_id": {
+              "value": {
+                "value": "@pipeline().RunId",
+                "type": "Expression"
+              },
+              "type": "string"
+            },
+            "run_date": {
+              "value": {
+                "value": "@formatDateTime(utcNow(), 'yyyy-MM-dd')",
+                "type": "Expression"
+              },
+              "type": "string"
+            }
+          }
+        },
+        "policy": {
+          "timeout": "0.01:00:00",
+          "retry": 0,
+          "retryIntervalInSeconds": 300,
+          "secureInput": false,
+          "secureOutput": false
+        },
+        "name": "nb_ingest_gtfs",
+        "dependsOn": []
+      }
+    ]
+  }
+}
