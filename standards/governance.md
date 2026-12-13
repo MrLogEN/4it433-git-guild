@@ -50,19 +50,6 @@ Pole `domain` se uvádí jen u metody `hash`. Je to štítek identity (např. `p
 
 ## 2. Přístupy, tajemství a logy
 
-### Role a odpovědnost
-
-Role určuje, kdo se o co stará, ne rozsah přístupu. Jeden člen může mít více rolí.
-
-| Role | Odpovídá za |
-| --- | --- |
-| Tech lead / architekt | architektura, konvence, code review |
-| Ingest engineer – interní | Fabric SQL a Azure SQL → bronze |
-| Ingest engineer – externí | API a otevřená data → bronze |
-| Silver engineer | čištění, pseudonymizace, propojení entit |
-| DataOps a governance | DQ, monitoring, přístupy, klasifikace, tajemství |
-| Analytik DPP | spotřebitel dat, není člen týmu |
-
 ### Kdo vidí co
 
 | | Bronze | Karanténa (obsahuje hodnoty z Bronze) | Silver | DQ report, log běhů | Tajemství |
@@ -70,7 +57,7 @@ Role určuje, kdo se o co stará, ne rozsah přístupu. Jeden člen může mít 
 | Člen týmu | čtení, zápis | čtení, zápis | čtení, zápis | čtení, zápis | použití; správa DataOps |
 | Analytik DPP | ✗ | ✗ | čtení | čtení | ✗ |
 
-Všichni členové mají stejná práva (malý tým, výuka, Admin v DEV). Zásadní hranice je mezi týmem a analytikem. Tento rozdíl oproti standardu guildy Silver, který odděluje práva rolí podrobněji, je uveden v README v sekci Odchylky od standardu.
+Všichni členové mají stejná práva (malý tým, výuka, Admin v DEV). Zásadní hranice je mezi týmem a analytikem.
 
 1. Analytik není člen workspace a čte jen Silver přes SQL analytics endpoint, bez OneLake souborů.
 2. Bronze a karanténa jsou mu skryté. Zákaz se nastavuje přímo na těchto tabulkách (OneLake security, případně `DENY SELECT` na SQL analytics endpointu).
@@ -82,7 +69,6 @@ Všichni členové mají stejná práva (malý tým, výuka, Admin v DEV). Zása
 | Tajemství | Kde | Hodnotu zná |
 | --- | --- | --- |
 | HMAC klíč | Key Vault | DataOps / Governance |
-| Golemio token | Key Vault | DataOps / Governance |
 | Fabric / Azure SQL | Fabric connection, školní účet | nikdo (bez hesla) |
 | GitHub token | u člena | jen člen |
 
@@ -110,5 +96,4 @@ Doplňují pravidla klasifikace sloupců a technická pravidla T7 a standard gui
 6. **Karanténa.** Tabulka karantény obsahuje vadné řádky včetně původních hodnot z Bronze, proto má stejný přístup jako Bronze. Analytik k ní nesmí mít přístup, ani když čte vrstvu Silver.
 7. **Logy a metriky.** Tabulky s pravidly a výsledky kontrol kvality dat (DQ), sloupce s příznaky chyb a logy běhů obsahují jen kódy pravidel, počty a technické klíče, nikdy hodnoty osobních sloupců.
 8. **Historizace změn (SCD2).** Změna řádku se pozná z hashe řádku spočítaného až po ochraně, jen nad sloupci, které ve Silver zůstaly. Historie tak nepotřebuje původní osobní údaje.
-9. **Popis.** Každá tabulka Silver má v OneLake catalogu popis a vlastníka. Třída každého sloupce v datovém slovníku se generuje z YAML.
-```[cite: 6]
+9. **Popis.** Každá tabulka Silver má v OneLake catalogu popis a vlastníka. Třída každého sloupce v datovém slovníku se generuje z YAML (dle vzoru pro tabulku bronze.cestujici v templates/classification_cestujici.yml).
