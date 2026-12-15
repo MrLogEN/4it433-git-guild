@@ -5,7 +5,6 @@
 | Projekt | Pražská doprava v MS Fabric · 4IT433 |
 | Verze | 2.0 · Milník 5 / Silver II |
 | Datum revize | 13. 12. 2026 |
-| Stav | K revizi před schválením a zveřejněním |
 | Autor | guilda Silver, technická pravidla ve Fabricu ve spolupráci s guildou Git |
 
 Jeden dokument pro celý standard Silver. Nahrazuje technická pravidla Silver v0.1 i samostatné podklady ve složce `dpp-silver-standard/`. Obsahuje pravidla (kap. 1–8), datový model a katalog tabulek (kap. 9–10), registr pravidel kvality dat (kap. 11), business definice a pokrytí otázek (kap. 12–13), požadavky na Bronze (kap. 14) a otevřené body (kap. 15). Pojmenování se řídí [pojmenovani_tabulek.md](pojmenovani_tabulek.md), přístupy a klasifikace [governance.md](governance.md), vstupy [bronze.md](bronze.md).
@@ -123,7 +122,7 @@ Bronze čas nepřevádí. Čas se převádí jen jednou, a to v Silver. Zóna zd
 | Fabric SQL | Podle profilace se časy bez uvedené zóny vykládají v `Europe/Prague`. Okamžik kontroly se sestaví z `INSPECTION_DATE` a `INSPECTION_TIME`. Pokud má načtený čas technické datum 1970, použije se jeho časová složka a ověří se skutečné datum kontroly. |
 | Azure SQL | V `meta.sources` se eviduje `source_timezone` a stav ověření. Do potvrzení zóny se musí zachovat původní hodnota. Při pracovním převodu se nastaví `_tz_verified = false`. Časově citlivý výsledek se podle dopadu vykáže jako nejistý nebo nevyhodnotitelný. [Podmínka ověření](#152-otevřené-body) |
 | Open-Meteo | Hodinové pozorování se spojuje přes UTC hodinu a určený měřicí bod. Zóna musí být doložena parametrem nebo kontraktem požadavku. Chybějící doložení se eviduje v DQ. |
-| GTFS a PID | Uchovává se datum pozorovaného snímku. Provozní data zůstávají místními daty. Rozsah modelu Silver II vychází ze statických snímků linek, zastávek a dopravců. Soubory `stop_times` a `trips` ani tabulka `silver_stop_passage` do tohoto modelu nespadají. |
+| GTFS a PID | Uchovává se datum pozorovaného snímku. Provozní data zůstávají místními daty. Rozsah modelu Silver II vychází ze statických snímků linek, zastávek a dopravců. Soubory `stop_times` a `trips` ani tabulka `silver.stop_passage` do tohoto modelu nespadají. |
 
 ### 3.3 Změna letního a zimního času
 
