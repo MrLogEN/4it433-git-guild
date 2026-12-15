@@ -151,9 +151,14 @@ try:
 
     # DQ nad původními hodnotami, před pseudonymizací (governance, Silver pravidlo 1). V meta.dq_issue a karanténě
     # je identitou řádku pseudonym, ne PERSON_SK: do meta.* patří jen povolené technické klíče (V2 kap. 5.3).
+    # Řádek bez person_sk (key_incomplete) má pseudonym NULL, proto záložní klíč z _run_id a pořadí řádku.
     key = common.hmac_key(key_vault_url, hmac_secret_name)
     passenger_key = common.pseudonymize("person_sk", "passenger", key, "passenger_key", integer=True)
-    df, quarantined = common.apply_dq(df, TARGET, run_id, row_key=passenger_key, source_table=SOURCE_TABLE)
+    row_key = pl.coalesce(passenger_key.cast(pl.String),
+                          pl.format("missing:{}:{}", pl.col("_run_id"), pl.col("__row_nr")))
+    df = df.with_row_index("__row_nr")
+    df, quarantined = common.apply_dq(df, TARGET, run_id, row_key=row_key, source_table=SOURCE_TABLE)
+    df = df.drop("__row_nr")  # write_silver odmítá sloupce začínající __
 
     # Ochrana podle klasifikace
     df = df.with_columns(

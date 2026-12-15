@@ -1031,6 +1031,13 @@ def pseudonymize(column: str, domain: str, key: bytes, alias: str, integer: bool
 
     return pl.col(column).map_elements(digest, return_dtype=pl.String, skip_nulls=True).alias(alias)
 
+    Zpráva je key_message(domain, key_part(hodnota)). domain (passenger, app_user...) odděluje identity
+    (governance, metoda hash). integer=True pro celočíselné ID (PERSON_SK), i když je v Bronze jako text.
+    Chybějící nebo neplatná hodnota dá null, na který patří pravidlo key_incomplete.
+    """
+    def digest(value) -> str | None:
+        text = key_part(value, integer)
+        return None if text is None else hmac.new(key, key_message(domain, text), hashlib.sha256).hexdigest()
 
 def surrogate_key(columns: list[str], domain: str, alias: str, integer: tuple = ()) -> pl.Expr:
     """Deterministický technický klíč SHA-256 (V2 kap. 4.2), např. ["v1","ticket_sale",["TS_123"]].
@@ -1075,6 +1082,9 @@ def row_hash(columns: list[str], alias: str = ROW_HASH) -> pl.Expr:
 
     return pl.struct(columns).map_elements(digest, return_dtype=pl.String).alias(alias)
 
+# MARKDOWN ********************
+
+# ### Silver: deduplikace a SCD2
 
 # METADATA ********************
 
@@ -1262,7 +1272,7 @@ DQ_ISSUE_SCHEMA = pa.schema([
 
 
 def register_dq_rules(rules: list[dict]) -> None:
-    """Zapíše pravidla tabulky do meta.dq_rule, existující (rule_id, target_table) nahradí.
+    """Zapíše pravidla tabulky do meta.dq_rule, existující (rule_id, target_table) aktualizuje, nová vloží (MERGE).
 
     Notebook tabulky tak drží svá pravidla v Gitu a registr odpovídá kódu. Každé pravidlo má rule_id
     (snake_case), target_table, description, severity, action z DQ_ACTIONS a owner_domain (V2 kap. 5.1),
@@ -1289,6 +1299,13 @@ def register_dq_rules(rules: list[dict]) -> None:
         current = old.join(new.select(keys), on=keys, how="semi")
         if set(new.columns) <= set(old.columns) and current.select(new.columns).sort(keys).equals(new.sort(keys)):
             return
+        if set(new.columns) <= set(old.columns):
+            # MERGE místo přepisu celé tabulky: paralelní Silver notebooky si pravidla navzájem nepřepíší.
+            predicate = " AND ".join(f"t.{k} = s.{k}" for k in keys)
+            (dt.merge(new.to_arrow(), predicate, source_alias="s", target_alias="t")
+               .when_matched_update_all().when_not_matched_insert_all().execute())
+            return
+        # Jednorázová migrace schématu staršího registru (bez action nebo owner_domain): MERGE nové sloupce nepřidá.
         new = pl.concat([old.join(new.select(keys), on=keys, how="anti"), new], how="diagonal_relaxed")
     write_deltalake(table_uri("meta.dq_rule"), new.sort(keys).to_arrow(), mode="overwrite", schema_mode="overwrite",
                     storage_options=storage_options())
@@ -1451,6 +1468,8 @@ def check_volume(df: pl.DataFrame, target_table: str, run_id: str, expected_min:
     if failed and rule["action"] == "stop":
         raise DQStop(f"Pravidlo {rule_id} zastavilo zápis {target_table}: {df.height} řádků mimo očekávaný rozsah.")
 
+def load_dq_rules(target_table: str) -> dict[str, dict]:
+    """Aktivní pravidla z meta.dq_rule pro cílovou tabulku, podle rule_id.
 
 # METADATA ********************
 
