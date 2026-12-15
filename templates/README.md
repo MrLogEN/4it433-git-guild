@@ -56,7 +56,7 @@ Použití:
 2. Spusťte `nb_bronze_sources`. Hodnoty označené `doplňte` vyplňte před tím.
 3. Ingest spouštějte jen tak často, jak určuje Bronze kap. 2. Notebooky řádky jen přidávají (append-only), každé spuštění zapíše do Bronze další kopii. Ze stejného důvodu mají pipeline vypnuté opakování (`retry`).
 4. Silver spouštějte až po doběhnutí Bronze. `read_bronze` to ověří: dávka Bronze bez dokončeného běhu (`SUCCESS` nebo `WARNING`) v `meta.run_log` ukončí Silver chybou. U Copy jobu proto nejdřív zapište log přes `nb_bronze_run_log`. HMAC klíč je v Key Vault, pipeline dostane jen adresu trezoru a název tajemství.
-5. Pravidla DQ drží každý Silver notebook v seznamu `RULES` a zapíše je do `meta.dq_rule` přes `register_dq_rules`. Každé pravidlo má kód, podmínku, závažnost, reakci (`warning`, `set_null`, `quarantine`, `stop`) a odpovědnou doménu. Hodnotu `owner_domain` doplňte podle registru pravidel DQ.
+5. Pravidla DQ drží každý Silver notebook v seznamu `RULES` a zapíše je do `meta.dq_rule` přes `register_dq_rules`. Každé pravidlo má kód, podmínku, závažnost, reakci (`warning`, `set_null`, `quarantine`, `stop`) a odpovědnou doménu. Hodnotu `owner_domain` doplňte podle registru pravidel DQ. `register_dq_rules` zapisuje přes MERGE podle `rule_id` a `target_table`, takže paralelní Silver notebooky si pravidla nepřepíšou. MERGE nepřidává sloupce: starší tabulka `meta.dq_rule` bez `action` nebo `owner_domain` se při prvním zápisu jednorázově přepíše s novým schématem. Tento první běh nespouštějte souběžně s dalšími Silver notebooky.
 
 Existující Bronze tabulka s `_ingested_at` typu `timestamp` se před dalším appendem musí převést na text. `write_bronze` jinak skončí chybou.
 

@@ -1262,7 +1262,7 @@ DQ_ISSUE_SCHEMA = pa.schema([
 
 
 def register_dq_rules(rules: list[dict]) -> None:
-    """Zapíše pravidla tabulky do meta.dq_rule, existující (rule_id, target_table) nahradí.
+    """Zapíše pravidla tabulky do meta.dq_rule, existující (rule_id, target_table) aktualizuje, nová vloží (MERGE).
 
     Notebook tabulky tak drží svá pravidla v Gitu a registr odpovídá kódu. Každé pravidlo má rule_id
     (snake_case), target_table, description, severity, action z DQ_ACTIONS a owner_domain (V2 kap. 5.1),
@@ -1289,6 +1289,13 @@ def register_dq_rules(rules: list[dict]) -> None:
         current = old.join(new.select(keys), on=keys, how="semi")
         if set(new.columns) <= set(old.columns) and current.select(new.columns).sort(keys).equals(new.sort(keys)):
             return
+        if set(new.columns) <= set(old.columns):
+            # MERGE místo přepisu celé tabulky: paralelní Silver notebooky si pravidla navzájem nepřepíší.
+            predicate = " AND ".join(f"t.{k} = s.{k}" for k in keys)
+            (dt.merge(new.to_arrow(), predicate, source_alias="s", target_alias="t")
+               .when_matched_update_all().when_not_matched_insert_all().execute())
+            return
+        # Jednorázová migrace schématu staršího registru (bez action nebo owner_domain): MERGE nové sloupce nepřidá.
         new = pl.concat([old.join(new.select(keys), on=keys, how="anti"), new], how="diagonal_relaxed")
     write_deltalake(table_uri("meta.dq_rule"), new.sort(keys).to_arrow(), mode="overwrite", schema_mode="overwrite",
                     storage_options=storage_options())
