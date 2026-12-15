@@ -133,7 +133,7 @@ for path in files:
 
 rows = ["### Standardy Fabricu", "",
         f"Zkontrolované změněné soubory: {len(files)}. Pravidla: [pojmenování]({STD}pojmenovani_tabulek.md), "
-        f"[Bronze]({STD}bronze/bronze-v1.md), [Silver]({STD}silver.md).", ""]
+        f"[Bronze]({STD}bronze.md), [Silver]({STD}silver.md).", ""]
 if not findings:
     rows.append("✅ Bez nálezů.")
 else:
