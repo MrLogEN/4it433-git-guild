@@ -524,9 +524,12 @@ def _text_if_null_type(tbl: pa.Table) -> pa.Table:
 
 
 def ingest_files(run: tuple, source: str, url: str, members: dict, snapshot: bool = False,
-                 encoding: str = "utf-8-sig", delimiter: str = ",", **download_options) -> list:
+                 encoding: str = "utf-8-sig", delimiter: str = ",", columns: dict | None = None,
+                 **download_options) -> list:
     """CSV nebo ZIP s CSV. members = {soubor ve ZIPu: cílová tabulka}, u samotného CSV {"": cílová tabulka}.
-    Soubor se stáhne jednou do Files/raw/<zdroj>/<YYYY-MM-DD>/."""
+    Soubor se stáhne jednou do Files/raw/<zdroj>/<YYYY-MM-DD>/.
+    columns = {název ve zdroji: název v Bronze} jen pro sloupce, které by se po převodu na malá písmena
+    jmenovaly stejně (Delta nerozlišuje velikost písmen)."""
     statuses, cache = [], {}
 
     def raw() -> tuple:
@@ -542,7 +545,10 @@ def ingest_files(run: tuple, source: str, url: str, members: dict, snapshot: boo
             if m:
                 with zipfile.ZipFile(io.BytesIO(content)) as archive:
                     content = archive.read(m)
-            return csv_to_table(content, encoding, delimiter), path
+            tbl = csv_to_table(content, encoding, delimiter)
+            if columns:
+                tbl = tbl.rename_columns([columns.get(name, name) for name in tbl.column_names])
+            return tbl, path
 
         name = member.rsplit(".", 1)[0] if member else target.split(".", 1)[1].removeprefix(f"{source}_")
         statuses.append(ingest_table(read, source, name, target, run, snapshot))
@@ -1073,10 +1079,6 @@ def row_hash(columns: list[str], alias: str = ROW_HASH) -> pl.Expr:
         return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
     return pl.struct(columns).map_elements(digest, return_dtype=pl.String).alias(alias)
-
-# MARKDOWN ********************
-
-# ### Silver: deduplikace a SCD2
 
 # METADATA ********************
 
