@@ -5,7 +5,7 @@ columns:
     classification: personal
     subtype: direct_identifier
     description: Technický klíč osoby, stabilní identifikátor osoby v DPP
-    method: hash
+    method: hash                     # celé číslo, do HMAC bez úvodních nul (Silver V2 kap. 7.2)
     domain: passenger
     target: passenger_key
 
