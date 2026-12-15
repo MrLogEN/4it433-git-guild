@@ -84,10 +84,11 @@ OWNER_DOMAIN = "doplňte"  # odpovědná doména pravidel podle registru pravide
 
 # Pravidla DQ tabulky, zapíší se do meta.dq_rule. expression je SQL podmínka pravdivá u vadného řádku nad
 # původními hodnotami. Pravidla bez expression vyhodnocují funkce z nb_common (flag_time, latest_per_key,
-# check_volume). Reakce: warning, set_null, quarantine, stop (V2 kap. 5.2).
+# check_volume). Závažnost: warning, quarantine, block (V2 kap. 11.1). Reakce: warning, set_null, quarantine,
+# stop (V2 kap. 5.2).
 RULES = [
     {"rule_id": "key_incomplete", "column_name": "person_sk", "description": "Chybí PERSON_SK, klíč cestujícího",
-     "severity": "error", "action": "quarantine", "expression": "person_sk IS NULL"},
+     "severity": "quarantine", "action": "quarantine", "expression": "person_sk IS NULL"},
     {"rule_id": "birthdate_out_of_range", "column_name": "person_birthdate",
      "description": "Datum narození před rokem 1900 nebo po vytvoření záznamu", "severity": "warning",
      "action": "set_null",
@@ -98,7 +99,7 @@ RULES = [
      "description": "Čas vytvoření v hodině, která se při přechodu na zimní čas opakuje"},
     {"rule_id": "dup_tiebreak", "column_name": "passenger_key", "severity": "warning", "action": "warning",
      "description": "Víc rozdílných záznamů osoby, rozhodlo pomocné kritérium"},
-    {"rule_id": "volume_anomaly", "severity": "error", "action": "stop",
+    {"rule_id": "volume_anomaly", "severity": "block", "action": "stop",
      "description": "Počet řádků k zápisu mimo očekávaný rozsah dávky"},
 ]
 RULES = [rule | {"target_table": TARGET, "owner_domain": OWNER_DOMAIN} for rule in RULES]
