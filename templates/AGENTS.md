@@ -23,14 +23,14 @@ Závazná pravidla práce s Gitem a GitHubem určuje guilda Git, CI/CD a governa
     - notebooky pro ingest do Bronze: `nb_ingest_<zdroj>` (`nb_ingest_gtfs`); ostatní notebooky Bronze: `nb_bronze_<účel>` (`nb_bronze_run_log`, `nb_bronze_migrace`)
     - průzkum dat jen v `nb_explore_*`; ty se nespouštějí z pipeline ani podle plánu a automaticky spouštěné notebooky průzkumný kód neobsahují
     - tabulky: jen ve schématech `bronze`, `silver`, `meta`, bez prefixu vrstvy v názvu (`bronze.cestujici`); karanténa ve schématu své vrstvy s prefixem `quarantine_` (`silver.quarantine_cestujici`)
-    - prefixy `map_` (mapování) a `ref_` (číselníky) jen ve schématu `silver` podle [standardu Silver](https://github.com/MrLogEN/4it433-git-guild/blob/main/standards/silver.md#pojmenov%C3%A1n%C3%AD-dopln%C4%9Bk)
+    - prefixy `map_` (mapování) a `ref_` (číselníky) jen ve schématu `silver` podle [standardu Silver](https://github.com/MrLogEN/4it433-git-guild/blob/main/standards/silver.md#21-sch%C3%A9mata-a-tabulky)
     - průzkumné notebooky se commitují s oblastí `explore`
     - technické sloupce: `_source`, `_run_id`, `_ingested_at` (v Bronze text ISO 8601 v UTC, v Silver timestamp v UTC), `_valid_from`, `_valid_to`, `_is_current`, `_dq_issues` (Silver)
 - **V kódu nejsou tokeny, hesla ani klíče** a **v repozitáři nejsou data** (parquet, CSV, výstupy).
 
 ## Kontroly v CI
 
-Každý PR do `main` a `dev` spouští kontroly guildy (`.github/workflows/pr_check.yaml`): tajné klíče (gitleaks), lint (ruff), formát názvu PR a commit zpráv, standardy Fabricu (pojmenování položek a tabulek, Spark v noteboocích, data v repozitáři) a u PR do `main` zdrojovou větev (jen z `dev`). Kontrola tajných klíčů běží i při každém pushi do `dev`. Pokud kontrola selže, oprav příčinu dalším commitem, chybný název PR oprav přejmenováním PR. Kontrolu nevypínej, neobcházej a `.github/workflows/pr_check.yaml` neupravuj, spravuje ho guilda.
+Každý PR do `main` a `dev` spouští kontroly guildy (`.github/workflows/pr_check.yaml`): tajné klíče (gitleaks), lint (ruff), formát názvu PR a commit zpráv, standardy Fabricu (pojmenování položek a tabulek, Spark v noteboocích, v Silver noteboocích připojení ke zdroji a instalace knihoven, data v repozitáři) a u PR do `main` zdrojovou větev (jen z `dev`). Kontrola tajných klíčů běží i při každém pushi do `dev`. Pokud kontrola selže, oprav příčinu dalším commitem, chybný název PR oprav přejmenováním PR. Kontrolu nevypínej, neobcházej a `.github/workflows/pr_check.yaml` neupravuj, spravuje ho guilda.
 
 ## Když si nejsi jistý
 

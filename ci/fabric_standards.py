@@ -37,6 +37,12 @@ FILE_EXT = {"csv", "json", "geojson", "parquet", "txt", "zip", "xlsx", "xml", "p
 SPARK_META = re.compile(r'^# META\s+"(?:name|language_group)":\s*"synapse_pyspark"')
 SPARK_MAGIC = re.compile(r"^(?:# MAGIC\s+)?%%(?:sql|pyspark|spark|sparkr)\b")
 SPARK = "notebook používá Spark, povolený je jen Python notebook"
+# Silver, kap. 8: knihovny jsou v prostředí env_python, neinstalují se v notebooku.
+PIP_MAGIC = re.compile(r"^(?:# MAGIC\s+)?[%!]\s*(?:pip|conda)\b")
+# Silver, kap. 8: Silver čte jen z Bronze a Files/, ke zdroji se nepřipojuje.
+SOURCE_MODULES = {"pyodbc", "pymssql", "sqlalchemy", "requests", "httpx", "urllib", "urllib3", "aiohttp"}
+SOURCE_CALLS = re.compile(r"sql_connection|read_sql|download|fetch_raw|ingest_\w+")
+SOURCE = "Silver se připojuje ke zdroji ({}), číst smí jen z bronze.* a Files/"
 
 enforced = os.environ["ENFORCE_FABRIC"] == "true"
 level = "error" if enforced else "warning"
@@ -51,6 +57,10 @@ def table_problem(schema, name):
         return f"`{schema}.{name}` není snake_case malými písmeny bez diakritiky"
     if re.match(r"(bronze|silver|meta)_", name):
         return f"`{schema}.{name}` opakuje prefix vrstvy, vrstvu určuje schéma"
+    if re.match(r"(ref|map)_", name) and schema != "silver":
+        return f"`{schema}.{name}`: prefixy `ref_` a `map_` patří jen do schématu `silver`"
+    if name.startswith("quarantine_") and schema == "meta":
+        return f"`{schema}.{name}`: karanténa patří do schématu své vrstvy (`bronze` nebo `silver`)"
     return None
 
 def code_strings(tree):
@@ -83,15 +93,33 @@ def uses_spark(node):
         return not node.level and (node.module or "").split(".")[0] == "pyspark"
     return isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "spark"
 
-def notebook_problems(text):
-    """(řádek, problém) v obsahu notebooku."""
+def source_access(node):
+    """Název modulu nebo funkce, kterou se notebook připojuje ke zdroji, jinak None."""
+    if isinstance(node, ast.Import):
+        return next((a.name for a in node.names if a.name.split(".")[0] in SOURCE_MODULES), None)
+    if isinstance(node, ast.ImportFrom):
+        module = node.module or ""
+        return module if not node.level and module.split(".")[0] in SOURCE_MODULES else None
+    if isinstance(node, ast.Call):
+        name = getattr(node.func, "attr", None) or getattr(node.func, "id", "")
+        return name if SOURCE_CALLS.fullmatch(name) else None
+    return None
+
+def notebook_problems(text, silver=False):
+    """(řádek, problém) v obsahu notebooku. silver: navíc pravidla Silver kap. 8."""
     problems = [(no, SPARK) for no, line in enumerate(text.splitlines(), 1)
                 if SPARK_META.match(line) or SPARK_MAGIC.match(line)]
+    if silver:
+        problems += [(no, "instalace knihovny v notebooku, knihovny patří do prostředí `env_python`")
+                     for no, line in enumerate(text.splitlines(), 1) if PIP_MAGIC.match(line)]
     try:
         tree = ast.parse(text)
     except SyntaxError as e:
         return problems + [(e.lineno, "soubor nejde přečíst jako Python, Spark a tabulky se nezkontrolovaly")]
     problems += sorted({(n.lineno, SPARK) for n in ast.walk(tree) if uses_spark(n)})
+    if silver:
+        problems += sorted({(n.lineno, SOURCE.format(f"`{name}`")) for n in ast.walk(tree)
+                            if (name := source_access(n))})
     for no, s, write in code_strings(tree):
         hits = [(m.start(), m.groups()) for rx in (TABLE, TABLE_PATH) for m in rx.finditer(s)]
         m = write and WRITE_TABLE.fullmatch(s)
@@ -123,9 +151,9 @@ for path in files:
     if not path.endswith(".Notebook/notebook-content.py"):
         continue
     text = open(path, encoding="utf-8").read()
-    findings += [(path, no, p) for no, p in notebook_problems(text)]
-    # Bronze, kap. 4: _run_id přichází z pipeline jako parametr notebooku.
     item = path.split("/")[-2].removesuffix(".Notebook")
+    findings += [(path, no, p) for no, p in notebook_problems(text, item.startswith("nb_silver_"))]
+    # Bronze, kap. 4: _run_id přichází z pipeline jako parametr notebooku.
     if item.startswith("nb_ingest_"):
         params = re.search(r"^# PARAMETERS CELL \*+\n(.*?)(?=^# (?:CELL|METADATA) \*+)", text, re.M | re.S)
         if not params or not re.search(r"^run_id\s*=", params.group(1), re.M):
@@ -133,7 +161,7 @@ for path in files:
 
 rows = ["### Standardy Fabricu", "",
         f"Zkontrolované změněné soubory: {len(files)}. Pravidla: [pojmenování]({STD}pojmenovani_tabulek.md), "
-        f"[Bronze]({STD}bronze/bronze-v1.md), [Silver]({STD}silver.md).", ""]
+        f"[Bronze]({STD}bronze.md), [Silver]({STD}silver.md).", ""]
 if not findings:
     rows.append("✅ Bez nálezů.")
 else:
