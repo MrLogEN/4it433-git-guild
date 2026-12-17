@@ -524,9 +524,12 @@ def _text_if_null_type(tbl: pa.Table) -> pa.Table:
 
 
 def ingest_files(run: tuple, source: str, url: str, members: dict, snapshot: bool = False,
-                 encoding: str = "utf-8-sig", delimiter: str = ",", **download_options) -> list:
+                 encoding: str = "utf-8-sig", delimiter: str = ",", columns: dict | None = None,
+                 **download_options) -> list:
     """CSV nebo ZIP s CSV. members = {soubor ve ZIPu: cílová tabulka}, u samotného CSV {"": cílová tabulka}.
-    Soubor se stáhne jednou do Files/raw/<zdroj>/<YYYY-MM-DD>/."""
+    Soubor se stáhne jednou do Files/raw/<zdroj>/<YYYY-MM-DD>/.
+    columns = {název ve zdroji: název v Bronze} jen pro sloupce, které by se po převodu na malá písmena
+    jmenovaly stejně (Delta nerozlišuje velikost písmen)."""
     statuses, cache = [], {}
 
     def raw() -> tuple:
@@ -542,7 +545,10 @@ def ingest_files(run: tuple, source: str, url: str, members: dict, snapshot: boo
             if m:
                 with zipfile.ZipFile(io.BytesIO(content)) as archive:
                     content = archive.read(m)
-            return csv_to_table(content, encoding, delimiter), path
+            tbl = csv_to_table(content, encoding, delimiter)
+            if columns:
+                tbl = tbl.rename_columns([columns.get(name, name) for name in tbl.column_names])
+            return tbl, path
 
         name = member.rsplit(".", 1)[0] if member else target.split(".", 1)[1].removeprefix(f"{source}_")
         statuses.append(ingest_table(read, source, name, target, run, snapshot))
@@ -1031,14 +1037,6 @@ def pseudonymize(column: str, domain: str, key: bytes, alias: str, integer: bool
 
     return pl.col(column).map_elements(digest, return_dtype=pl.String, skip_nulls=True).alias(alias)
 
-    Zpráva je key_message(domain, key_part(hodnota)). domain (passenger, app_user...) odděluje identity
-    (governance, metoda hash). integer=True pro celočíselné ID (PERSON_SK), i když je v Bronze jako text.
-    Chybějící nebo neplatná hodnota dá null, na který patří pravidlo key_incomplete.
-    """
-    def digest(value) -> str | None:
-        text = key_part(value, integer)
-        return None if text is None else hmac.new(key, key_message(domain, text), hashlib.sha256).hexdigest()
-
 def surrogate_key(columns: list[str], domain: str, alias: str, integer: tuple = ()) -> pl.Expr:
     """Deterministický technický klíč SHA-256 (V2 kap. 4.2), např. ["v1","ticket_sale",["TS_123"]].
 
@@ -1081,10 +1079,6 @@ def row_hash(columns: list[str], alias: str = ROW_HASH) -> pl.Expr:
         return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
     return pl.struct(columns).map_elements(digest, return_dtype=pl.String).alias(alias)
-
-# MARKDOWN ********************
-
-# ### Silver: deduplikace a SCD2
 
 # METADATA ********************
 
@@ -1467,9 +1461,6 @@ def check_volume(df: pl.DataFrame, target_table: str, run_id: str, expected_min:
     _write_dq([result], [issue] if failed else [])
     if failed and rule["action"] == "stop":
         raise DQStop(f"Pravidlo {rule_id} zastavilo zápis {target_table}: {df.height} řádků mimo očekávaný rozsah.")
-
-def load_dq_rules(target_table: str) -> dict[str, dict]:
-    """Aktivní pravidla z meta.dq_rule pro cílovou tabulku, podle rule_id.
 
 # METADATA ********************
 

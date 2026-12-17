@@ -1,6 +1,6 @@
-# Standard Bronze v2
+# Standard Bronze v3
 
-Gilda Bronze 11. 12. 2026
+Gilda Bronze 15. 12. 2026
 
 Standard popisuje, jak týmy načítají zdroje do vrstvy Bronze: odkud, čím, jak často, kam a s jakými technickými sloupci. Pojmenování a technické sloupce řídí [konvence gildy Git, CI/CD a governance](https://github.com/MrLogEN/4it433-git-guild/blob/main/standards/pojmenovani_tabulek.md); tento standard je jen doplňuje pro Bronze. Při rozporu platí konvence gildy Git. Vychází z požadavků gildy Silver.
 
@@ -26,7 +26,7 @@ Co tu není předepsané, je volba týmu a tým ji zapíše do svého README.
 | PID seznam zastávek     | zastávky, uzly, pásma, souřadnice                                                     | Python notebook | **2×**                             | Nese `_snapshot_date` jako GTFS, ze dvou snímků Silver staví SCD2.                                                                                                                                                                                                                                                                                                     |
 | Open-Meteo              | hodinové počasí, historický archiv za 1. 1. – 1. 8. 2026                              | Python notebook | 1×                                 | Parametr `timezone` vynechat, data pak přijdou v UTC. Praha: lat 50.088, lon 14.4208. Proměnné `hourly`: `temperature_2m`, `apparent_temperature`, `precipitation`, `rain`, `snowfall`, `snow_depth`, `weather_code`, `wind_speed_10m`, `is_day`. Odchylka od slidů (archiv + denně): prodejní data končí 1. 8. 2026 a Silver denní počasí k žádné otázce nepotřebuje. |
 | Nager.Date              | státní svátky CZ 2026 a 2027                                                          | Python notebook | 1×                                 | Oba roky v jednom běhu.                                                                                                                                                                                                                                                                                                                                                |
-| ČSÚ                     | návštěvnost ubytovacích zařízení v Praze, měsíčně                                     | Python notebook | 1×                                 |                                                                                                                                                                                                                                                                                                                                                                        |
+| ČSÚ                     | návštěvnost hromadných ubytovacích zařízení, měsíčně (sada CRU02M, všechna území)     | Python notebook | 1×                                 | Prahu vybírá až Silver (Bronze nefiltruje). Sloupec `REZIDENCE` (kód země) se ukládá jako `rezidence_id`, viz kap. 3. |
 | opendata.praha.eu       | hranice městských částí (GeoJSON)                                                     | Python notebook | 1×                                 |                                                                                                                                                                                                                                                                                                                                                                        |
 
 **Každý zdroj má vlastní notebook** `nb_ingest_<zdroj>` (šablona gildy Git) jen s URL a nastavením zdroje. Stažení, zápis, `meta.run_log` a ošetření chyb jsou jednou v `nb_common`. **Soubory a API se spouštějí jedním během:** `nb_bronze_load` zpracuje zdroje z parametru `sources` postupně v jedné relaci (šetření kapacity podle vyučujících). Pipeline `pl_bronze_snimky` načte GTFS a seznam zastávek PID ve stejný den, `pl_bronze_jednorazove` ostatní zdroje, takže druhé stažení GTFS se ostatních zdrojů nedotkne.
@@ -71,7 +71,7 @@ Vše podle konvence gildy Git. Tabulka níže jen ukazuje, jak ji Bronze použí
 | Notebook pro ingest zdroje | `nb_ingest_<zdroj>` | `nb_ingest_gtfs`, `nb_ingest_pid`, `nb_ingest_openmeteo`, `nb_ingest_nager`, `nb_ingest_csu`, `nb_ingest_praha`, `nb_ingest_azure_sql`, `nb_ingest_fabric_sql` |
 | Sdílené funkce | `nb_common` | `nb_common` |
 | Ostatní notebooky Bronze | `nb_bronze_<účel>` | `nb_bronze_load`, `nb_bronze_run_log`, `nb_bronze_migrace`, `nb_bronze_sources` |
-| Pipeline | `pl_<účel>` | `pl_bronze_snimky`, `pl_bronze_jednorazove`, `pl_bronze_azure_sql` |
+| Pipeline | `pl_<účel>` | `pl_bronze_snimky`, `pl_bronze_jednorazove`, `pl_bronze_azure_sql`, `pl_ingest_gtfs` (jen GTFS, zastávky PID týž den) |
 | Tabulka z databáze | `bronze.<název_tabulky_ze_zdroje_malými>` | `bronze.cestujici`, `bronze.ticket_sale` |
 | Tabulka ze souboru nebo API | `bronze.<zdroj>_<objekt>` | `bronze.gtfs_routes`, `bronze.pid_stops`, `bronze.openmeteo_hourly`, `bronze.nager_holidays`, `bronze.csu_accommodation`, `bronze.praha_districts` |
 | Karanténa | v Bronze se nepoužívá (kap. 5) | |
@@ -81,6 +81,7 @@ Vše podle konvence gildy Git. Tabulka níže jen ukazuje, jak ji Bronze použí
 
 - Názvy **sloupců** zůstávají ze zdroje, jen malými písmeny, nic se nepřekládá ani nepřejmenovává (konvence gildy Git). Na snake_case se nepřevádí ani v Silveru, ten sloupce ze zdroje také nepřejmenovává.
 - Pokud soubor má v názvu sloupce znak, který Delta nepovolí (mezera, čárka, závorka…), nahradí se podtržítkem a tým to uvede v README. Tuto výjimku navrhujeme doplnit do konvence gildy Git.
+- Delta nerozlišuje velikost písmen, takže neuloží dva sloupce, jejichž názvy se liší jen jí. V takovém případě notebook zdroje jeden z nich výslovně přejmenuje (parametr `columns` v `ingest_files`) a tým to uvede v README. Jediný takový případ je ČSÚ: `Rezidence` (název země) zůstává `rezidence`, `REZIDENCE` (kód země) se ukládá jako `rezidence_id`. Jiná shoda názvů skončí chybou, nic se nepřejmenuje automaticky.
 - Fabric SQL a Azure SQL nemají kolizní názvy tabulek, proto se prefix zdroje u databázových tabulek nepoužívá.
 
 ## 4. Technické sloupce
@@ -114,7 +115,7 @@ Neúspěšný ingest, včetně plánovaného běhu, se opakuje jen ručně; auto
 | Časy | Beze změny, i když je Delta zobrazuje jako UTC (kap. 4). Časová zóna zdroje se zapíše do `meta.sources.source_timezone`. Fabric SQL: `Europe/Prague`. Azure SQL: `Europe/Prague` a `tz_verified = false`; zónu ověřuje gilda Silver podle svého standardu a výsledek zapíše do `meta.sources`. Převod na UTC dělá Silver. |
 | Klíče | Zůstávají oba, `*_sk` i `*_id`. Vazby ve zdroji vedou přes `*_sk`. |
 | Osobní údaje | Beze změny, pseudonymizuje až Silver (potřebuje původní hodnoty). Přístup ke schématu `bronze` omezuje gilda Git a governance. |
-| Vnořený JSON | Ukládá se tak, jak přišel. Jednoduchá pole se smí rozbalit do sloupců, vnořené objekty zůstávají jako struktura. |
+| Vnořený JSON | Ukládá se tak, jak přišel. Jednoduchá pole se smí rozbalit do sloupců, vnořené objekty zůstávají jako struktura. Výjimka: pole, které je ve všech záznamech prázdné, nemá typ a Delta ho neuloží, proto se celý takový sloupec uloží jako text JSON (městské části: `properties`). Hodnota se tím neztrácí. |
 | Karanténa | V Bronze není. Vzniká až v Silveru podle DQ pravidel. Chybu parsování opraví opětovné zpracování souboru z Files. |
 | Schema drift | Nový sloupec ve zdroji se přidá (notebook: `write_deltalake(..., mode="append", schema_mode="merge")`) a v logu se nastaví `schema_changed = true`. U Copy jobu zkontrolovat mapování před 2. načtením Azure SQL. |
 
