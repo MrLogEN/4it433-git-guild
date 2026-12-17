@@ -40,6 +40,9 @@ SPARK_MAGIC = re.compile(r"^(?:# MAGIC\s+)?%%(?:sql|pyspark|spark|sparkr)\b")
 SPARK = "notebook používá Spark, povolený je jen Python notebook"
 # Silver, kap. 8: knihovny jsou v prostředí env_python, neinstalují se v notebooku.
 PIP_MAGIC = re.compile(r"^(?:# MAGIC\s+)?[%!]\s*(?:pip|conda)\b")
+# Řádkový magic příkaz (%run nb_common) není Python. Fabric ho v Python notebooku ukládá jako holý řádek,
+# proto se před rozborem kódu zakomentuje. Počet řádků se nemění, čísla řádků v nálezech sedí.
+LINE_MAGIC = re.compile(r"^%(?=[A-Za-z])", re.M)
 # Silver, kap. 8: Silver čte jen z Bronze a Files/, ke zdroji se nepřipojuje.
 SOURCE_MODULES = {"pyodbc", "pymssql", "sqlalchemy", "requests", "httpx", "urllib", "urllib3", "aiohttp"}
 SOURCE_SAFE = {"urllib.parse"}  # jen skládání a rozbor URL, k ničemu se nepřipojuje
@@ -117,7 +120,7 @@ def notebook_problems(text, silver=False):
         problems += [(no, "instalace knihovny v notebooku, knihovny patří do prostředí `env_python`")
                      for no, line in enumerate(text.splitlines(), 1) if PIP_MAGIC.match(line)]
     try:
-        tree = ast.parse(text)
+        tree = ast.parse(LINE_MAGIC.sub("# %", text))
     except SyntaxError as e:
         return problems + [(e.lineno, "soubor nejde přečíst jako Python, Spark a tabulky se nezkontrolovaly")]
     problems += sorted({(n.lineno, SPARK) for n in ast.walk(tree) if uses_spark(n)})

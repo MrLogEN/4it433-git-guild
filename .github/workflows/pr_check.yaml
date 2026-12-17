@@ -112,6 +112,11 @@ jobs:
           mapfile -d '' files < <(git diff -z --name-only --diff-filter=ACMR "$BASE...$HEAD" -- '*.py')
           echo '[]' > ruff.json
           if [ "${#files[@]}" -gt 0 ]; then
+            # Fabric ukládá v Python notebooku řádkový magic příkaz jako holý řádek (%run nb_common), který
+            # není Python. V pracovní kopii CI se zakomentuje, čísla řádků se nemění. Do repozitáře se nic nezapisuje.
+            for f in "${files[@]}"; do
+              case "$f" in *.Notebook/notebook-content.py) sed -i -E 's/^%([A-Za-z])/# %\1/' -- "$f" ;; esac
+            done
             # --force-exclude: i vyjmenované soubory respektují exclude z konfigurace
             pipx run "ruff==$RUFF_VERSION" check --force-exclude --exit-zero \
               --output-format=json --output-file=ruff.json -- "${files[@]}"

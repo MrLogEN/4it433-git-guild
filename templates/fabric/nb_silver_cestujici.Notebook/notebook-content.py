@@ -63,7 +63,7 @@ hmac_secret_name = ""  # název tajemství s HMAC klíčem v Key Vault
 
 # CELL ********************
 
-# MAGIC %run nb_common
+%run nb_common
 
 # METADATA ********************
 
