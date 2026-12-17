@@ -11,7 +11,10 @@ Závazná jsou jen pravidla ve složce `standards/` na větvi `main`. Než něco
 | `standards/commit.md` | před každým commitem a před založením PR |
 | `standards/model_vetvi.md` | před prací s větvemi, PR a releasy |
 | `standards/pojmenovani_tabulek.md` | při pojmenování položky ve Fabricu, tabulky nebo sloupce |
-| `templates/README.md` | při práci s rulesety a s formátem commit zpráv v rulesetu |
+| `standards/bronze.md` | při změně ingestu, `meta.sources`, `meta.run_log` a šablon Bronze |
+| `standards/silver.md` | při změně šablon Silver, pravidel DQ a datového modelu |
+| `standards/governance.md` | při práci s osobními údaji, klasifikací sloupců, tajemstvími a logy |
+| `templates/README.md` | při práci s rulesety a se vzorovými notebooky |
 | `README.md` | jak týmy zapojí kontroly do svého repozitáře |
 
 ## Nejdůležitější pravidla
@@ -34,6 +37,6 @@ Závazná jsou jen pravidla ve složce `standards/` na větvi `main`. Než něco
 ## Při úpravách v tomto repozitáři
 
 - Dokumentaci piš česky, stručně a konkrétně, ve stylu stávajících souborů ve `standards/`.
-- Změna pravidla musí být ve všech místech, která ho používají. Například pravidla commit zpráv jsou v `standards/commit.md`, `templates/README.md`, v `.github/workflows/pr_check.yaml` a ve shrnutí v `templates/AGENTS.md`.
-- Reusable workflow volají týmové repozitáře přes tag `@v1`. Změna v `.github/workflows/pr_check.yaml` se k týmům dostane až po posunutí tagu `v1` na nový commit v `main`, pak u všech najednou. Nepřidávej povinné vstupy a nepřejmenovávej existující, rozbilo by to týmům CI. Nekompatibilní změna patří pod nový tag (`v2`). Tag sám neposouvej, to rozhoduje guilda. Job `Výsledek` (`guild / Výsledek`) vyžaduje ruleset v týmových repozitářích: nepřejmenovávej ho a novou kontrolu přidej do jeho `needs` a do tabulky názvů v něm.
+- Změna pravidla musí být ve všech místech, která ho používají. Například pravidla commit zpráv jsou v `standards/commit.md`, v `ci/commit_messages.py` a ve shrnutí v `templates/AGENTS.md`.
+- Reusable workflow volají týmové repozitáře přes tag `@v3`. Změna v `.github/workflows/pr_check.yaml` se k týmům dostane až po posunutí tagu `v3` na nový commit v `main`, pak u všech najednou. Nepřidávej povinné vstupy a nepřejmenovávej existující, rozbilo by to týmům CI. Nekompatibilní změna patří pod nový tag (`v4`). Tag sám neposouvej, to rozhoduje guilda. Job `Výsledek` (`guild / Výsledek`) vyžaduje ruleset v týmových repozitářích: nepřejmenovávej ho a novou kontrolu přidej do jeho `needs` a do tabulky názvů v něm.
 - Do `standards/` a do pokynů pro agenty piš jen pravidla, která guilda schválila. Když si nejsi jistý, jestli je pravidlo domluvené, zeptej se, místo abys ho vymýšlel.

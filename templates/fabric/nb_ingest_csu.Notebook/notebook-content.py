@@ -13,7 +13,8 @@
 
 # # nb_ingest_csu
 #
-# Návštěvnost hromadných ubytovacích zařízení v Praze po měsících (ČSÚ, CSV) do `bronze.csu_accommodation`.
+# Návštěvnost hromadných ubytovacích zařízení po měsících (ČSÚ, CSV) do `bronze.csu_accommodation`. Bronze ukládá
+# všechna území, Prahu vybírá až Silver.
 #
 # **Kdy:** 1×. Pipeline `pl_bronze_jednorazove`.
 #

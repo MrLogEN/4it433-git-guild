@@ -20,7 +20,7 @@ Ne, ale v kombinaci s dalšími údaji ano = `quasi_identifier`.
 
 | Podtyp | Význam | Příklady sloupců | Typické metody |
 | --- | --- | --- | --- |
-| `direct_identifier` | Sám o sobě určí konkrétní osobu. | `person_full_name`, `person_address`, `document_id`, `person_sk` | `hash` (pokud se používá ke spojování), `generalize`, jinak `drop` |
+| `direct_identifier` | Sám o sobě určí konkrétní osobu. | `person_full_name`, `person_address`, `document_id`, `person_sk`, `inspector_sk`, `badge_no`, `employee_no` | `hash` (pokud se používá ke spojování), `generalize`, jinak `drop` |
 | `quasi_identifier` | Sám nikoho neurčí, ale v kombinaci s jinými údaji ano. | `person_birthdate` (RRRR-MM-DD) | `generalize` nebo `derive`, jinak `drop` |
 
 ### Metody pro přechod Bronze → Silver
@@ -73,7 +73,7 @@ Všichni členové mají stejná práva (malý tým, výuka, Admin v DEV). Zása
 | GitHub token | u člena | jen člen |
 
 5. Tajemství nikdy v kódu, parametrech, dokumentaci ani Gitu.
-6. Klíč se čte z Key Vaultu za běhu. Jeden HMAC klíč na tým (≥ 256 bitů), nesdílí se. Různé identity (`passenger`, `document`, `email`) se od sebe oddělují polem `domain`.
+6. Klíč se čte z Key Vaultu za běhu. Jeden HMAC klíč na tým (≥ 256 bitů), nesdílí se. Různé identity (`passenger`, `inspector`, `document`, `email`) se od sebe oddělují polem `domain`.
 7. Při podezření na únik výměna klíče a přepočet Silver. Bez Key Vaultu žádná náhrada v notebooku.
 
 ### Logy
@@ -90,7 +90,7 @@ Doplňují pravidla klasifikace sloupců a technická pravidla T7 a standard gui
 
 1. **Kontroly kvality před ochranou.** Kontroly kvality dat (např. platnost data narození) se dělají nad původními hodnotami z Bronze, dřív než se sloupec zahashuje nebo zobecní. Potom už původní hodnota k dispozici není.
 2. **Klíč pro hashování.** Tajný klíč je uložen v Azure Key Vault, nikdy v kódu, parametrech ani Gitu. Spravuje ho DataOps / Governance. Data engineer ani analytik hodnotu klíče nevidí, notebook ho čte za běhu pod identitou pipeline nebo workspace.
-3. **Oddělené identity.** Pseudonymy různých identit (`passenger`, `document`, `email`, `phone`) se počítají odděleně podle `domain`. Chybí-li vstupní hodnota, pseudonym je `NULL` a vznikne Data Quality varování `key_incomplete`.
+3. **Oddělené identity.** Pseudonymy různých identit (`passenger`, `inspector`, `document`, `email`, `phone`) se počítají odděleně podle `domain`. Chybí-li vstupní hodnota, pseudonym je `NULL` a vznikne Data Quality varování `key_incomplete`.
 4. **Výměna klíče.** V běžném provozu se klíč nemění, protože by se změnily všechny pseudonymy. Při podezření na únik se vymění a celé Silver se přepočítá z Bronze.
 5. **Párování identit.** Probíhá po kontrolách kvality a před ochranou, nad původními hodnotami z Bronze. Hledá tutéž osobu napříč zdroji. Do mapovacích tabulek se ukládají jen klíče, metoda shody a její stav, nikdy původní hodnoty.
 6. **Karanténa.** Tabulka karantény obsahuje vadné řádky včetně původních hodnot z Bronze, proto má stejný přístup jako Bronze. Analytik k ní nesmí mít přístup, ani když čte vrstvu Silver.

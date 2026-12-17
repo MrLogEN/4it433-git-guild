@@ -14,15 +14,15 @@ on:
       enforce-readme-sections:
         description: "true = chybějící povinná sekce README PR zablokuje, false = jen varování"
         type: boolean
-        default: false
+        default: true
       enforce-fabric-standards:
         description: "true = porušení pojmenování a pravidel pro notebooky a data PR zablokuje, false = jen varování"
         type: boolean
-        default: false
+        default: true
       enforce-classification:
         description: "true = chyba v klasifikaci sloupců (docs/klasifikace/*.yml) PR zablokuje, false = jen varování"
         type: boolean
-        default: false
+        default: true
     outputs:
       failed-checks:
         description: "Kontroly guildy, které neprošly, oddělené čárkou. Prázdné = všechny prošly."

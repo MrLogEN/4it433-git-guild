@@ -196,7 +196,7 @@ Před zápisem se musí u každé tabulky ověřit unikátnost klíče, povinné
 
 | Výstup | Zrno a povinný obsah |
 | --- | --- |
-| `meta.dq_rule` | Jedno pravidlo: `rule_id`, cílová tabulka a sloupec, popis, podmínka (výraz nebo práh), závažnost (`warning`, `quarantine`, `block`), reakce, odpovědná doména, příznak aktivní. |
+| `meta.dq_rule` | Jedno pravidlo pro jednu cílovou tabulku (klíč `rule_id` + `target_table`): `rule_id`, cílová tabulka a sloupec, popis, podmínka (výraz nebo práh), závažnost (`warning`, `quarantine`, `block`), reakce, odpovědná doména, příznak aktivní. |
 | `meta.dq_results` | Běh × tabulka × pravidlo: `run_id` běhu Silver, `rule_id`, počet zkontrolovaných řádků, počet selhání, čas vyhodnocení. |
 | `meta.dq_issue` | Běh × pravidlo × zdrojová tabulka × klíč řádku × verze. Detail pro otázku 14 s odkazem na konkrétní dávku nebo karanténu. |
 
@@ -230,7 +230,7 @@ Kontrola DQ musí pro každou identitu ověřit, že se intervaly nepřekrývaj�
 | Fabric SQL | Historie se rekonstruuje z datovaných událostí jednorázového vstupu Bronze. Příklady jsou vystavení pohledávky, platba, krok vymáhání a rozhodnutí o reklamaci. Údaj bez data změny se vykazuje jako stav k datu snímku. |
 | Revizoři | Převzít zdrojové období platnosti oprávnění a porovnávat s ním místní datum kontroly. |
 | GTFS | Porovnat hash obsahu linek, zastávek, dopravců a vazeb linka–dopravce mezi dvěma snímky. Zaniklou entitu nebo vazbu lze uzavřít pouze na základě úplného novějšího snímku. Vazby se vyhodnocují vůči stejnému snímku jako cílové entity. Přiřazení první dostupné verze k dřívější události se označí jako aproximace. |
-| Seznam zastávek PID | Použít jeden doložený snímek ke konkrétnímu datu. Uzel a nástupiště mají vlastní zrno. |
+| Seznam zastávek PID | Použít nejnovější úplný snímek z Bronze podle `_snapshot_date`, bez SCD2. Tabulky se z něj vždy sestaví celé, starší snímek zůstává v Bronze. Uzel a nástupiště mají vlastní zrno. |
 | `APP_USER` | Dvě plné dávky umožňují odvodit verze profilu od okamžiku pozorované změny. Pokrytí historického profilu závisí na úplnosti obou dávek. |
 | `TICKET_SALE` a `APP_EVENT` | Prodej má pozorování po dávkách. Událost aplikace má vlastní doložený čas. Mezistav mezi dávkami se vykazuje pouze, pokud jej dokládá událost. |
 
@@ -238,7 +238,7 @@ Kontrola DQ musí pro každou identitu ověřit, že se intervaly nepřekrývaj�
 
 ### 7.1 Klasifikace a zpracování sloupců
 
-Kontroly DQ vyžadující původní hodnoty a párování identit probíhají nad Bronze s omezeným přístupem. Přenos do analytické vrstvy se řídí YAML klasifikací a schválenou metodou zpracování sloupce. Pseudonymy se počítají až v Silver, původní hodnoty zůstávají jen v Bronze. Stabilní osobní identifikátory, včetně `PERSON_SK` a `PERSON_CRM_ID`, zůstávají v původní podobě v omezeném prostoru. Datum narození se zobecňuje na rok. Volný text se z analytické tabulky vynechá nebo se z něj bezpečně odvodí potřebný údaj. [Klasifikace Governance](governance.md#1-klasifikace-sloupců)
+Kontroly DQ vyžadující původní hodnoty a párování identit probíhají nad Bronze s omezeným přístupem. Přenos do analytické vrstvy se řídí YAML klasifikací a schválenou metodou zpracování sloupce. Pseudonymy se počítají až v Silver, původní hodnoty zůstávají jen v Bronze. Stabilní osobní identifikátory, včetně `PERSON_SK`, `PERSON_CRM_ID` a identifikátorů revizora (`INSPECTOR_SK`, `BADGE_NO`, `EMPLOYEE_NO`), zůstávají v původní podobě v omezeném prostoru. Datum narození se zobecňuje na rok. Volný text se z analytické tabulky vynechá nebo se z něj bezpečně odvodí potřebný údaj. [Klasifikace Governance](governance.md#1-klasifikace-sloupců)
 
 ### 7.2 Pseudonymizace HMAC
 
@@ -246,6 +246,7 @@ Kontroly DQ vyžadující původní hodnoty a párování identit probíhají na
 | --- | --- | --- |
 | `passenger_key` | `passenger` | `CESTUJICI.PERSON_SK` a odkazující `PREPRAVNI_KONTROLA.PERSON_ID`. Celočíselný vstup se převádí na desetinný řetězec bez úvodních nul. |
 | `app_user_key` | `app_user` | `APP_USER_ID` v textovém formátu. Oříznou se okrajové mezery a zachová se velikost písmen. Před nasazením se musí ověřit jednoznačnost po normalizaci. |
+| `inspector_key` | `inspector` | `REVIZOR.INSPECTOR_SK` a odkazující `PREPRAVNI_KONTROLA.INSPECTOR_SK`. Normalizace jako u `passenger_key`. `inspector_sk` se do Silver nepřenáší. |
 
 Vstupem HMAC-SHA256 je zpráva v UTF-8 bez BOM serializovaná tímto způsobem.
 
@@ -338,14 +339,14 @@ erDiagram
         string passenger_key PK
     }
     REVIZOR["silver.revizor"] {
-        bigint inspector_sk PK
+        string inspector_key PK
         date valid_from
         date valid_to
     }
     KONTROLA["silver.prepravni_kontrola"] {
         bigint inspection_case_sk PK
         string passenger_key FK
-        bigint inspector_sk FK
+        string inspector_key FK
         string line_code FK
         string transport_mode FK
         string stop_key_type FK
@@ -515,13 +516,13 @@ erDiagram
 - **Cestující.** `passenger_key` je HMAC-SHA256 ze stabilního `CESTUJICI.PERSON_SK`. Stejný vstup poskytuje `PREPRAVNI_KONTROLA.PERSON_ID`, který na `PERSON_SK` odkazuje ve [fyzickém schématu](https://github.com/leonidfilippov/dpp-silver-standard/blob/f1657f86553d1a276e4af87f96d6729cf4a1b9ef/Podklady%20a%20materialy/source_database_schema.md#deklarované-cizí-klíče). Záznamy osob s různými `PERSON_SK` zůstávají samostatné, dokud není doložena duplicita.
 - **Účet.** `app_user_key` je HMAC-SHA256 z `APP_USER_ID` shodně pro `APP_USER` a `APP_SESSION`. Účet má stálý klíč a samostatné verze profilu. Prodej z aplikace se účtu přiřazuje přes `APP_EVENT.TICKET_SALE_ID → SESSION_ID → APP_SESSION.APP_USER_ID`. Přiřazení používá přednostně událost `PURCHASE_COMPLETED`. Jinou událost lze využít při jediné doložené shodě účtu. Konflikt účtů se vykáže jako nejednoznačný a prodej se osobě nepřiřadí.
 - **Párování.** Nad Bronze se zkusí shoda `PERSON_CRM_ID`. Pokud CRM ID účtu chybí, použije se úplná a jednoznačná shoda normalizovaného jména, příjmení a data narození. Jména se sjednotí ve velikosti písmen, diakritice a mezerách, zástupná data narození se vynechají. Mapa má jeden výsledek na účet a obsahuje klíče, metodu a stav `matched`, `ambiguous` nebo `unmatched`. Pouze `matched` má vyplněný `passenger_key`. Více účtů jedné osoby je platná vazba. Profilace doložila 10 746 shod přes CRM ID, ale v tehdejším snímku mělo účet jen 397 ze 4 220 kontrolovaných osob. Pokrytí se přepočítá z použitých dávek.
-- **Reprodukovatelnost HMAC.** Všechny transformace v jednom squadu používají stejný stabilní tajný klíč. Vstupem je UTF-8 bez BOM z `json.dumps(["v1", domain, value], ensure_ascii=False, separators=(",", ":"))`, například `["v1","passenger","12345"]`. Druhá doména je `app_user`. `PERSON_SK` se serializuje jako desetinné celé číslo bez úvodních nul. Textové `APP_USER_ID` se v obou tabulkách zpracuje shodně, s ořezem pomocí Python `str.strip()` a zachováním velikosti písmen. Před nasazením se ověří, že normalizace neslučuje různé účty. Výstup je 64 malých hexadecimálních znaků. Chybějící nebo neplatný vstup znamená chybějící klíč a DQ nález. Při změně klíče či formátu se společně přepočítají entity i vazby z Bronze.
+- **Reprodukovatelnost HMAC.** Všechny transformace v jednom squadu používají stejný stabilní tajný klíč. Vstupem je UTF-8 bez BOM z `json.dumps(["v1", domain, value], ensure_ascii=False, separators=(",", ":"))`, například `["v1","passenger","12345"]`. Další domény jsou `app_user` a `inspector`. `PERSON_SK` a `INSPECTOR_SK` se serializují jako desetinné celé číslo bez úvodních nul. Textové `APP_USER_ID` se v obou tabulkách zpracuje shodně, s ořezem pomocí Python `str.strip()` a zachováním velikosti písmen. Před nasazením se ověří, že normalizace neslučuje různé účty. Výstup je 64 malých hexadecimálních znaků. Chybějící nebo neplatný vstup znamená chybějící klíč a DQ nález. Při změně klíče či formátu se společně přepočítají entity i vazby z Bronze.
 
 ### 9.4 Lokace a čas
 
 - **Linka.** Společný klíč tvoří normalizované číslo linky a druh dopravy. Číselné linky se sjednotí odstraněním úvodních nul. Chybějící druh lze doplnit z reference pouze při jednoznačné shodě. Překlad na GTFS používá číslo linky a druh dopravy. `route_id` zůstává identifikátorem GTFS. Linka 119 byla v profilovaném snímku bez shody v GTFS.
 - **Zastávka.** Kontroly vstupují do mapy přes `STATION_STOP_NAME`, prodeje a podněty přes interní `STOP_ID`. Pro kód lze použít název `STOP_REPORTED` z podnětu se stavem `EXACT_MATCH`. Výstupem je `node_id` uzlu PID. Více shod může rozlišit doložený kontext obce nebo linky. Profilace doložila název pro 109 ze 130 kódů, přiřazení uzlu čeká na ověření. Prodeje bez lokace mají vlastní skupinu pro výsledky na úrovni sítě.
-- **Historizace.** GTFS a profil účtu používají nepřekrývající se intervaly `[_valid_from, _valid_to)`. Časová vazba spojí klíč entity s jedinou verzí, která začala nejpozději při události a končí až po ní nebo je stále otevřená (`_valid_to IS NULL`). Mapování GTFS vychází ze stejného snímku jako cílové entity. Druhý úplný snímek umožní uzavřít zaniklé verze i vazby a ověřit stabilitu klíčů. Pro události před prvním snímkem se případné přiřazení první verze označí jako aproximace. Změny profilu účtu jsou doložené od pozorování ve snímku. Seznam PID je jeden doložený snímek. Historie Fabric SQL vychází z datovaných událostí a stavů k datu snímku.
+- **Historizace.** GTFS a profil účtu používají nepřekrývající se intervaly `[_valid_from, _valid_to)`. Časová vazba spojí klíč entity s jedinou verzí, která začala nejpozději při události a končí až po ní nebo je stále otevřená (`_valid_to IS NULL`). Mapování GTFS vychází ze stejného snímku jako cílové entity. Druhý úplný snímek umožní uzavřít zaniklé verze i vazby a ověřit stabilitu klíčů. Pro události před prvním snímkem se případné přiřazení první verze označí jako aproximace. Změny profilu účtu jsou doložené od pozorování ve snímku. Seznam PID se nehistorizuje, používá se nejnovější úplný snímek. Historie Fabric SQL vychází z datovaných událostí a stavů k datu snímku.
 - **Časy.** Okamžiky se srovnávají v UTC, lhůty a denní souhrny podle pražského kalendáře. Původní čas zůstává dohledatelný. Při neověřené zóně Azure SQL se hodinové a mezisystémové výsledky označí jako neověřené. Počasí se připojí přes UTC hodinu a určený měřicí bod. Svátky přes místní datum.
 
 ## 10. Silver Table Catalog
@@ -542,7 +543,7 @@ Sloupec *Vazba nebo specifická kontrola* shrnuje hlavní kontroly. Úplný sezn
 | --- | --- | --- | --- | --- | --- |
 | `meta.dq_issue` | Nález pravidla na konkrétním záznamu. | Nález · běh + pravidlo + tabulka + klíč a verze řádku | Výstup kontrol DQ | Odkaz na dávku nebo karanténu. Pro Q14 sloučit opakované nálezy na stejném řádku. | O |
 | `meta.dq_results` | Souhrn průběhu a výsledků kontrol kvality. | Výsledek · běh + tabulka + pravidlo | Výstup kontrol DQ | Počet vyhodnocených řádků a selhání. | C |
-| `meta.dq_rule` | Registr pravidel kvality dat a jejich reakcí. | Pravidlo · rule_id | Konfigurace DQ | Každé pravidlo má jednoznačný kód, podmínku, závažnost, reakci a odpovědnou doménu. | C |
+| `meta.dq_rule` | Registr pravidel kvality dat a jejich reakcí. | Pravidlo · rule_id + target_table | Konfigurace DQ | Každé pravidlo má jednoznačný kód, podmínku, závažnost, reakci a odpovědnou doménu. | C |
 | `silver.app_campaign` | Kampaň nebo notifikace v aplikaci. | Kampaň · campaign_id | APP_CAMPAIGN | Ověřit čas a nezáporný počet odeslání. Rozlišit neodeslané kampaně. | O |
 | `silver.app_event` | Událost v mobilní aplikaci. | Událost · event_id | APP_EVENT | Vazba na relaci a případný prodej. Ověřit typ a časovou posloupnost. | C |
 | `silver.app_session` | Jedna návštěva uživatele v aplikaci. | Relace · session_id | APP_SESSION | Vazba na účet a případnou kampaň. Označit osiřelé relace a konec před začátkem. | C |
@@ -553,7 +554,7 @@ Sloupec *Vazba nebo specifická kontrola* shrnuje hlavní kontroly. Úplný sezn
 | `silver.claim_reklamace_pokuty` | Reklamace přirážky a její výsledek. | Reklamace · claim_sk, business ID claim_id | CLAIM_REKLAMACE_POKUTY | Vazba na kontrolu. Ověřit soulad stavu, výsledku a času vyřízení. | C |
 | `silver.collection_vymahani` | Datovaný krok vymáhání pohledávky. | Krok · collection_action_sk, business ID collection_action_id | COLLECTION_VYMAHANI | Vazba na pohledávku. Ověřit pořadí a kombinaci typu kroku a stavu. | C |
 | `silver.csu_obyvatelstvo` | Roční počet obyvatel městské části. | Roční údaj · city_district_code + rok | ČSÚ obyvatelstvo | Vazba na městskou část. Použít jeden součet nebo úplné nepřekrývající se skupiny. | O |
-| `silver.csu_ubytovani_turismus` | Statistika hostů a přenocování podle území a rezidence. | Údaj · ukazatel + období + území + rezidence | ČSÚ ubytování | Ověřit časové zrno a rozlišení součtu od rezidentů a nerezidentů. | O |
+| `silver.csu_ubytovani_turismus` | Statistika hostů a přenocování podle území a rezidence. | Údaj · ukazatel + období + území + rezidence | ČSÚ ubytování | Bronze obsahuje všechna území, vybrat Prahu. Ověřit časové zrno a rozlišení součtu od rezidentů a nerezidentů. | O |
 | `silver.gtfs_agency_hist` | Verze organizátora dopravy z GTFS. | Verze organizátora · agency_id + _valid_from | GTFS agency | Kontrolovat nepřekryv a platnost vůči příslušnému snímku. | O, H |
 | `silver.gtfs_route_hist` | Verze linky podle snímků jízdních řádů. | Verze linky · route_id + _valid_from | GTFS routes | Vazba na organizátora. Kontrolovat hranice platnosti a nepřekryv verzí. | C, H |
 | `silver.gtfs_route_sub_agency_hist` | Časová vazba GTFS linky na skutečného dopravce. | Verze dvojice · route_id + sub_agency_id + _valid_from | GTFS route_sub_agencies | Vazba M:N. Ověřit oba konce ve stejném snímku. | O, H |
@@ -609,7 +610,7 @@ Sloupec *Vazba nebo specifická kontrola* shrnuje hlavní kontroly. Úplný sezn
 | `silver.ref_transport_mode` | Sdílený číselník druhů dopravy. | Hodnota · code | PREPRAVNI_KONTROLA, PODNET_CESTUJICIHO, GTFS routes | Sjednotit interní názvy a kódy GTFS. | C |
 | `silver.ref_weather_code` | Číselník kódů meteorologických podmínek. | Hodnota · code | Open-Meteo | Ověřit přípustný kód WMO. | O |
 | `silver.refund` | Pokus o vrácení peněz po reklamaci. | Pokus · refund_sk, business ID refund_id | REFUND | Vazba na reklamaci a původní platbu. Ověřit shodný případ. | C |
-| `silver.revizor` | Revizor s doloženým obdobím oprávnění. | Revizor · inspector_sk | REVIZOR | Převzít období ze zdroje, ověřit hranice a kontroly mimo platnost. | O |
+| `silver.revizor` | Pseudonymizovaný revizor s doloženým obdobím oprávnění. | Revizor · inspector_key z INSPECTOR_SK | REVIZOR | Převzít období ze zdroje, ověřit hranice a kontroly mimo platnost. | O |
 | `silver.ticket_sale` | Deduplikovaný prodej jízdenky. | Prodej · ticket_sale_id | TICKET_SALE | Typ, kanál, způsob platby a doložená platnost z VALIDITY_MINUTES. Lokace přes mapy a účet přes relaci a událost. | C |
 | `silver.ticket_sale_status_observation` | Pozorovaný stav prodeje v konkrétní dávce. | Pozorování · ticket_sale_id + batch_id | Verze TICKET_SALE | Jeden deterministicky vybraný stav za dávku. Uchovat čas pozorování a UPDATED_AT. | C |
 
@@ -888,10 +889,10 @@ Vstupní kontrakt pro Silver. Harmonogram ingestu vychází z [Review 4](https:/
 | Všechny zdroje | Uchovat zdrojové hodnoty a verze v Bronze. Každý řádek má `_source`, `_run_id` a `_ingested_at` jako ISO 8601 v UTC. Běh je dohledatelný v `meta.run_log`. Surové odpovědi API a archivy uchovat ve Files. | Standard Bronze. Bez zachování původu a verzí nelze spolehlivě přepočítat Silver. Změnu schématu a neúspěšný ingest zaznamenat. |
 | Fabric SQL | Jedno plné ověřené načtení všech devíti tabulek. Uchovat oba druhy zdrojových klíčů, časové a finanční hodnoty bez ztráty významu. Jsou-li v existující kopii pouze metadata `_loaded_at`, převést kopii podle standardu Bronze a původní čas načtení zachovat v `_ingested_at`. | Review 4 a standard Bronze. Zdroj se kvůli migraci ani profilaci znovu nečte. Historie se rekonstruuje z datovaných událostí. |
 | Azure SQL | Dvě načtení za kurz. První je plné, při druhém se malé tabulky včetně `APP_USER` načtou celé a velké přírůstkově. Každá dávka má vlastní `_run_id`, starší záznamy se zachovají. | Review 4 a standard Bronze. Druhá úplná dávka účtů je potřebná pro pozorované změny profilu. |
-| `TICKET_SALE` | Uchovat `TICKET_SALE_ID`, technické ID, `SALE_TIMESTAMP`, `CREATED_AT`, `UPDATED_AT` a stav v obou dávkách. Pro druhý běh standard Bronze používá watermark a třídenní překryv. | **K ověření před druhým během:** zda je `UPDATED_AT` použitelný jako watermark a překryv pokryje pozdní příchody. Squady navrhly delší okno. První zápis je potřeba pro Q10 a stavy po dávkách pro Q11. |
+| `TICKET_SALE` | Uchovat `TICKET_SALE_ID`, technické ID, `SALE_TIMESTAMP`, `CREATED_AT`, `UPDATED_AT` a stav v obou dávkách. Pro druhý běh standard Bronze používá watermark a třídenní překryv. | Rozhodnuto: watermark je `UPDATED_AT` a překryv 3 dny. Předpoklad: pozdě zapsaný prodej má nový `UPDATED_AT`, takže se načte i se starším `SALE_TIMESTAMP`. Řádky s prázdným nebo nečitelným časem se načítají zvlášť (standard Bronze, kap. 2.1). První zápis je potřeba pro Q10 a stavy po dávkách pro Q11. |
 | Časová pásma | Časy ponechat jako ve zdroji. Doložit zónu v `meta.sources.source_timezone` a evidovat stav ověření. U API zaznamenat také parametr zóny nebo dokumentovaný výchozí režim. | Fabric SQL `Europe/Prague` podle profilování. Azure SQL **k ověření** pro přesné porovnání aplikace, prodeje, kontrol a počasí. |
-| GTFS a seznam PID | U obou snímků GTFS uložit `_snapshot_date`, ZIP a tabulky `agency`, `routes`, `stops` a pokud je dostupné rozšíření `route_sub_agencies`. Seznam PID očekáváme jako jediný doložený snímek se zastávkami, uzly, pásmy a vazbou na linky. | Review 4 a standard Bronze. Druhý GTFS snímek po změně jízdního řádu je v harmonogramu 14.–20. 12. Pro Q1 a Q7 ověřit stabilitu ID a pokrytí spojení na PID. |
-| Historické počasí, hranice MČ, svátky a ČSÚ | Open-Meteo pro období prodejů v UTC, hranice MČ v GeoJSON, svátky pro vyhodnocované roky a měsíční údaje ČSÚ za srovnatelné období, pokud jsou dostupné. | Q2–Q4. **K ověření:** dostupnost hranic MČ v Bronze, pokrytí svátků i pro kontroly z dřívějších let a dostupnost měsíční řady ČSÚ za období prodejů. Pro potřeby tohoto modelu stačí historický archiv počasí. |
+| GTFS a seznam PID | U obou snímků GTFS uložit `_snapshot_date`, ZIP a tabulky `agency`, `routes`, `stops` a pokud je dostupné rozšíření `route_sub_agencies`. Seznam PID ve stejné dny jako GTFS, se zastávkami, uzly, pásmy a vazbou na linky. Silver z něj použije nejnovější úplný snímek. | Review 4 a standard Bronze. Druhý GTFS snímek po změně jízdního řádu je v harmonogramu 14.–20. 12. Pro Q1 a Q7 ověřit stabilitu ID a pokrytí spojení na PID. |
+| Historické počasí, hranice MČ, svátky a ČSÚ | Open-Meteo pro období prodejů v UTC, hranice MČ v GeoJSON, svátky za roky 2026 a 2027 a měsíční údaje ČSÚ za srovnatelné období, pokud jsou dostupné. ČSÚ je v Bronze za všechna území, Prahu vybírá Silver. | Q2–Q4. **K ověření:** dostupnost hranic MČ v Bronze a dostupnost měsíční řady ČSÚ za období prodejů. Pro potřeby tohoto modelu stačí historický archiv počasí. |
 | Osobní údaje pro propojení | Zachovat potřebné zdrojové identifikátory a atributy v `CESTUJICI` a `APP_USER` beze změny a zajistit omezený přístup i k `PODNET_CESTUJICIHO`. | Párování a pseudonymizaci řeší Silver s Governance. Před nasazením ověřit klasifikaci, dostupnost klíče a přístupy do Bronze i karantény. |
 
 Rozsah sjednoceného modelu Silver II nevyžaduje Golemio ani tabulky `stop_times` a `trips`. Otázku 9 proto tento model nepokrývá. Případný širší projektový požadavek na centrální sběr Golemia z Review 4 zůstává k ověření s vyučujícími a Bronze.
@@ -904,11 +905,11 @@ Rozsah sjednoceného modelu Silver II nevyžaduje Golemio ani tabulky `stop_time
 | Azure SQL | `TICKET_SALE` | 1, 3, 4, 10, 11, 12, 14, 15 | 2× za kurz; velké tabulky jen v přiděleném termínu, lze po částech |
 | Azure SQL | `APP_USER`, `APP_SESSION`, `APP_EVENT`, `APP_CAMPAIGN`, `APP_STORE_REVIEW` | 11, 12, 13, 14, 15 | 2× za kurz |
 | GTFS | `agency`, `routes`, `route_sub_agencies`, `stops` | 1, 2, 7, 16 | statický soubor; počet stažení podle standardu Bronze, každé s datem stažení |
-| Seznam zastávek PID | uzly, pásma, souřadnice, linky | 2, 7 | jednorázově |
+| Seznam zastávek PID | uzly, pásma, souřadnice, linky | 2, 7 | 2× spolu s GTFS, Silver používá nejnovější snímek |
 | opendata.praha.eu | hranice MČ (GeoJSON) | 2 | jednorázově |
 | Open-Meteo | hodinové počasí, historický archiv | 3 | jednorázově, v UTC |
 | Nager.Date | svátky | 4 | jednorázově |
-| ČSÚ | návštěvnost ubytování (Praha, měsíčně) | 4 | jednorázově |
+| ČSÚ | návštěvnost ubytování (měsíčně, všechna území; Prahu vybírá Silver) | 4 | jednorázově |
 
 ## 15. Ověření a otevřená rozhodnutí
 
@@ -928,16 +929,16 @@ Rozsah sjednoceného modelu Silver II nevyžaduje Golemio ani tabulky `stop_time
 | Časová zóna Azure SQL | Potvrdit zónu s vlastníkem zdroje nebo proti událostem se spolehlivě známým časem. Po ověření doplnit `meta.sources` a přepočítat dotčené oblasti. | Hodinové spoje s počasím či kontrolami a stav jízdenky při kontrole (zejména Q1, Q3, Q11 a Q15). |
 | Konečný stav vymáhání | Potvrdit kombinace kroku a stavu i dostupnost plateb po předání právníkovi. Profilovaný stav exekuce je `OPEN`. | Nevymahatelné pohledávky a výtěžnost podle cesty vymáhání (Q5). |
 | Storna a vratky | Potvrdit události, které dokládají účinný okamžik a dokončení vratky. | Při nejistotě se v Q11 použije kategorie „neznámý stav“. |
-| Druhá dávka Azure SQL a GTFS | U Azure SQL ověřit zachování prvního zápisu a obou dávek, vhodnost watermarku a doložení překryvu. U GTFS ověřit stabilitu ID a pokrytí map. | Pozorované stavy prodeje, profil účtu a platné dopravní vazby. |
-| Schémata, přístupy a šablony | Ověřit připravenost schémat Lakehouse, oprávnění po tabulkách karantény, klasifikaci identifikátorů revizorů a přístup pipeline ke klíči v jednotlivých prostředích. Promítnout pravidla SCD2 do společných šablon. | Shoda standardu, katalogu, přístupů a implementace squadů. |
+| Druhá dávka Azure SQL a GTFS | U Azure SQL ověřit zachování prvního zápisu a obou dávek. U GTFS ověřit stabilitu ID a pokrytí map. | Pozorované stavy prodeje, profil účtu a platné dopravní vazby. |
+| Schémata, přístupy a šablony | Ověřit připravenost schémat Lakehouse, oprávnění po tabulkách karantény a přístup pipeline ke klíči v jednotlivých prostředích. Promítnout pravidla SCD2 do společných šablon. | Shoda standardu, katalogu, přístupů a implementace squadů. |
 | Širší využití Golemia | U vyučujících a Bronze ověřit případný požadavek na centrální sběr mimo rozsah Silver II. | Původní Q9 závisí na dostupnosti údajů o skutečných zpožděních. |
 
 ### 15.3 Odpovědnost za ověření
 
 | Odpovídá | Co ověřit před nasazením nebo zveřejněním výsledku |
 | --- | --- |
-| Bronze + S2 | Zachovat obě plné dávky `APP_USER` a dostupné verze `TICKET_SALE` s ID a časem dávky. Pro prodeje před druhým během ověřit použitelnost `UPDATED_AT` jako watermarku a zdůvodnit překryv. Potvrdit zdrojovou zónu Azure SQL a význam časů zápisu a změny. |
-| Bronze + S3 | Zachovat datum obou snímků GTFS. Ověřit vazbu 109 doložených názvů na uzly PID, pokrytí GTFS po změně jízdních řádů a dostupnost hranic MČ, potřebných let svátků a měsíční řady ČSÚ. |
+| Bronze + S2 | Zachovat obě plné dávky `APP_USER` a dostupné verze `TICKET_SALE` s ID a časem dávky. Potvrdit zdrojovou zónu Azure SQL a význam časů zápisu a změny. |
+| Bronze + S3 | Zachovat datum obou snímků GTFS. Ověřit vazbu 109 doložených názvů na uzly PID, pokrytí GTFS po změně jízdních řádů a dostupnost hranic MČ a měsíční řady ČSÚ. |
 | S1 + S4 | Potvrdit konečný stav vymáhání a dostupnost plateb po předání, jmenovatel výtěžnosti, dopad částečných reklamací a hranici pro posouzení lhůty reklamace. |
 | S2 + S4 | Potvrdit význam událostí storna a vratky, délku hledaného období pro Q11 a pravidla pro případy, kdy je účet evidován až po kontrole. |
 | S3 + S4 | Pro průkaznost hotspotu stanovit minimální počet prodejů v hodnocené skupině. |

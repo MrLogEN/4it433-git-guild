@@ -30,7 +30,8 @@ TABLE_PATH = re.compile(r"Tables/(\w+)/(\w+)(?![{\w])")
 # Zápis = řetězec <schéma>.<tabulka> v argumentu funkce, v klíčovém argumentu nebo v proměnné,
 # jejíž název to naznačuje (write_deltalake, append_table, target_table=, TARGET = …).
 WRITE = re.compile(r"write|append|save|insert|merge|target", re.I)
-WRITE_TABLE = re.compile(r"(\w+)\.(\w+|\{\})")
+WRITE_TABLE = re.compile(r"([^\W\d]\w*)\.(\w+|\{\})")  # schéma nezačíná číslicí ("1.5")
+LIST_METHODS = {"append", "insert"}  # seznam.append("t.sloupec") není zápis tabulky
 # shortcut: soubory se poznají jen podle přípony z tohoto seznamu, při falešném nálezu ji doplňte.
 FILE_EXT = {"csv", "json", "geojson", "parquet", "txt", "zip", "xlsx", "xml", "py", "delta"}
 # Bronze (zásady, bod 5) a Silver (Notebook a běh): Python notebook bez Sparku.
@@ -41,6 +42,7 @@ SPARK = "notebook používá Spark, povolený je jen Python notebook"
 PIP_MAGIC = re.compile(r"^(?:# MAGIC\s+)?[%!]\s*(?:pip|conda)\b")
 # Silver, kap. 8: Silver čte jen z Bronze a Files/, ke zdroji se nepřipojuje.
 SOURCE_MODULES = {"pyodbc", "pymssql", "sqlalchemy", "requests", "httpx", "urllib", "urllib3", "aiohttp"}
+SOURCE_SAFE = {"urllib.parse"}  # jen skládání a rozbor URL, k ničemu se nepřipojuje
 SOURCE_CALLS = re.compile(r"sql_connection|read_sql|download|fetch_raw|ingest_\w+")
 SOURCE = "Silver se připojuje ke zdroji ({}), číst smí jen z bronze.* a Files/"
 
@@ -76,7 +78,8 @@ def code_strings(tree):
             return
         if isinstance(node, ast.Call):
             func = node.func
-            write = write or bool(WRITE.search(getattr(func, "attr", None) or getattr(func, "id", "")))
+            name = getattr(func, "attr", None) or getattr(func, "id", "")
+            write = write or (name not in LIST_METHODS and bool(WRITE.search(name)))
         elif isinstance(node, ast.keyword):
             write = write or bool(WRITE.search(node.arg or ""))
         elif isinstance(node, (ast.Assign, ast.AnnAssign)):
@@ -96,10 +99,11 @@ def uses_spark(node):
 def source_access(node):
     """Název modulu nebo funkce, kterou se notebook připojuje ke zdroji, jinak None."""
     if isinstance(node, ast.Import):
-        return next((a.name for a in node.names if a.name.split(".")[0] in SOURCE_MODULES), None)
+        return next((a.name for a in node.names
+                     if a.name not in SOURCE_SAFE and a.name.split(".")[0] in SOURCE_MODULES), None)
     if isinstance(node, ast.ImportFrom):
         module = node.module or ""
-        return module if not node.level and module.split(".")[0] in SOURCE_MODULES else None
+        return module if not node.level and module not in SOURCE_SAFE and module.split(".")[0] in SOURCE_MODULES else None
     if isinstance(node, ast.Call):
         name = getattr(node.func, "attr", None) or getattr(node.func, "id", "")
         return name if SOURCE_CALLS.fullmatch(name) else None
@@ -172,7 +176,7 @@ else:
         cells = [c.replace("|", "\\|") for c in (path, msg)]
         rows.append(f"| `{cells[0]}` | {no or ''} | {('❌ ' if enforced else '⚠️ ') + cells[1]} |")
     if not enforced:
-        rows += ["", "Zatím jen varování, kontrola PR neblokuje."]
+        rows += ["", "Jen varování, repozitář má `enforce-fabric-standards: false`."]
 
 with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
     f.write("\n".join(rows) + "\n")

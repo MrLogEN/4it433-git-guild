@@ -30,6 +30,9 @@
 # Když watermark spočítat nejde (sloupec v tabulce není), úspěšný Copy job nedostane `FAILED`: řádek má stav
 # `WARNING`, prázdné `watermark_to` a v logu typ chyby. Notebook doběhne a tabulky vypíše na konci.
 #
+# Když zápis logu skončí `FAILED` a příčinu opravíte, spusťte notebook znovu se stejným `run_id` **i `started_at`**.
+# Silver pak bere tabulku jako dokončenou, původní řádek v logu zůstane.
+#
 # `_run_id` v Bronze je audit sloupec Copy jobu „Copy job run ID“, `run_id` musí být tato hodnota.
 
 # CELL ********************

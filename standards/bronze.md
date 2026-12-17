@@ -23,8 +23,8 @@ Co tu není předepsané, je volba týmu a tým ji zapíše do svého README.
 | Fabric SQL `SQL_4IT433` | všech 9 tabulek (`dbo`)                                                               | Python notebook nebo Copy job | **1×**                             | Po ověřeném načtení už ke zdroji nepřistupovat, ani kvůli profilování. Tým, který už má data v jiném tvaru (např. `dbo.bronze_*`, `_loaded_at`), je převede podle 2.3.                                                                                                                                                                                                 |
 | Azure SQL `sqdb4it433`  | TICKET_SALE, APP_USER, APP_SESSION, APP_EVENT, APP_CAMPAIGN, APP_STORE_REVIEW (`src`) | Python notebook nebo Copy job | **2×**                             | 1. načtení v přiděleném termínu, 2. ve druhé polovině prosince. Viz 2.1.                                                                                                                                                                                                                                                                                               |
 | PID GTFS                | agency, routes, route_sub_agencies, stops                                             | Python notebook | **2× s odstupem** viz. poznámka    | 1. stažení před 13.12, druhé stažení po 13.12. (po změně jízdních řádů, které právě 13. 12. probíhají)                                                                                                                                                                                                                                                                 |
-| PID seznam zastávek     | zastávky, uzly, pásma, souřadnice                                                     | Python notebook | **2×**                             | Nese `_snapshot_date` jako GTFS, ze dvou snímků Silver staví SCD2.                                                                                                                                                                                                                                                                                                     |
-| Open-Meteo              | hodinové počasí, historický archiv za 1. 1. – 1. 8. 2026                              | Python notebook | 1×                                 | Parametr `timezone` vynechat, data pak přijdou v UTC. Praha: lat 50.088, lon 14.4208. Proměnné `hourly`: `temperature_2m`, `apparent_temperature`, `precipitation`, `rain`, `snowfall`, `snow_depth`, `weather_code`, `wind_speed_10m`, `is_day`. Odchylka od slidů (archiv + denně): prodejní data končí 1. 8. 2026 a Silver denní počasí k žádné otázce nepotřebuje. |
+| PID seznam zastávek     | zastávky, uzly, pásma, souřadnice                                                     | Python notebook | **2×**                             | Nese `_snapshot_date` jako GTFS. Silver používá nejnovější úplný snímek bez historizace (SCD2), starší zůstává v Bronze. |
+| Open-Meteo              | hodinové počasí, historický archiv za 1. 1. – 1. 8. 2026                              | Python notebook | 1×                                 | Parametr `timezone` vynechat, data pak přijdou v UTC. Praha: lat 50.088, lon 14.4208. Proměnné `hourly`: `temperature_2m`, `apparent_temperature`, `precipitation`, `rain`, `snowfall`, `snow_depth`, `weather_code`, `wind_speed_10m`, `is_day`. Každý řádek nese i `latitude` a `longitude` z odpovědi API, Silver je má v klíči. Odchylka od slidů (archiv + denně): prodejní data končí 1. 8. 2026 a Silver denní počasí k žádné otázce nepotřebuje. |
 | Nager.Date              | státní svátky CZ 2026 a 2027                                                          | Python notebook | 1×                                 | Oba roky v jednom běhu.                                                                                                                                                                                                                                                                                                                                                |
 | ČSÚ                     | návštěvnost hromadných ubytovacích zařízení, měsíčně (sada CRU02M, všechna území)     | Python notebook | 1×                                 | Prahu vybírá až Silver (Bronze nefiltruje). Sloupec `REZIDENCE` (kód země) se ukládá jako `rezidence_id`, viz kap. 3. |
 | opendata.praha.eu       | hranice městských částí (GeoJSON)                                                     | Python notebook | 1×                                 |                                                                                                                                                                                                                                                                                                                                                                        |
@@ -79,8 +79,8 @@ Vše podle konvence gildy Git. Tabulka níže jen ukazuje, jak ji Bronze použí
 | Surové soubory | `Files/raw/<zdroj>/<YYYY-MM-DD>/<původní_název>` | `Files/raw/gtfs/2026-12-07/PID_GTFS.zip` |
 | Kódy zdroje (`_source`) | malá písmena | `fabric_sql`, `azure_sql`, `gtfs`, `pid`, `openmeteo`, `nager`, `csu`, `praha` |
 
-- Názvy **sloupců** zůstávají ze zdroje, jen malými písmeny, nic se nepřekládá ani nepřejmenovává (konvence gildy Git). Na snake_case se nepřevádí ani v Silveru, ten sloupce ze zdroje také nepřejmenovává.
-- Pokud soubor má v názvu sloupce znak, který Delta nepovolí (mezera, čárka, závorka…), nahradí se podtržítkem a tým to uvede v README. Tuto výjimku navrhujeme doplnit do konvence gildy Git.
+- Názvy **sloupců** zůstávají ze zdroje, jen malými písmeny, nic se nepřekládá ani nepřejmenovává (konvence gildy Git).
+- Pokud soubor má v názvu sloupce znak, který Delta nepovolí (mezera, čárka, závorka…), nahradí se podtržítkem a tým to uvede v README.
 - Delta nerozlišuje velikost písmen, takže neuloží dva sloupce, jejichž názvy se liší jen jí. V takovém případě notebook zdroje jeden z nich výslovně přejmenuje (parametr `columns` v `ingest_files`) a tým to uvede v README. Jediný takový případ je ČSÚ: `Rezidence` (název země) zůstává `rezidence`, `REZIDENCE` (kód země) se ukládá jako `rezidence_id`. Jiná shoda názvů skončí chybou, nic se nepřejmenuje automaticky.
 - Fabric SQL a Azure SQL nemají kolizní názvy tabulek, proto se prefix zdroje u databázových tabulek nepoužívá.
 
@@ -132,7 +132,7 @@ Jen dvě tabulky.
 | `source_object` | `src.TICKET_SALE` nebo URL |
 | `target_table` | `bronze.ticket_sale` |
 | `load_type` | `once` / `twice` / `snapshot` |
-| `key_columns` | `TICKET_SALE_SK` |
+| `key_columns` | `TICKET_SALE_ID` (klíč, podle kterého Silver deduplikuje) |
 | `source_timezone` | `Europe/Prague`, `UTC` – vždy skutečná zóna (u neověřeného zdroje nejlepší odhad) |
 | `tz_verified` | `true` / `false` – zóna je ověřená; Silver podle toho plní `_tz_verified` |
 | `raw_path` | `Files/raw/gtfs/` (jen soubory a API) |
@@ -155,6 +155,7 @@ Tokeny, hesla ani připojovací řetězce do `meta.sources` nepatří. Používa
 | `raw_file_path` | `Files/raw/gtfs/2026-12-07/PID_GTFS.zip` |
 | `watermark_to` | `2026-08-01 23:59:59` (jen velké tabulky Azure SQL, jinak NULL) |
 | `error_message` | text chyby nebo NULL (bez hodnot z osobních sloupců) |
+| `input_run_ids` | jen Silver: ID použitých dávek Bronze oddělená `;`, v Bronze NULL |
 
 **Kontrola počtů:** `rows_source` se nečte novým dotazem na zdroj, ale bere se:
 - u SQL z počtu řádků, které notebook přečetl, u Copy jobu z výstupu běhu (Rows read),

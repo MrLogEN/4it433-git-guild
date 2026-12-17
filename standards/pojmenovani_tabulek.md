@@ -1,6 +1,6 @@
 # Konvence pojmenování
  
-Všechny názvy jsou **malými písmeny, bez diakritiky, slova oddělená podtržítkem** (`snake_case`). U položek říká prefix, o jakou věc jde, u tabulek to říká schéma. Pojmenování položek a tabulek v souborech změněných v PR hlídá kontrola CI Standardy Fabricu. Zatím jen varuje, dodržení konvence se proto ověřuje i při review PR.
+Všechny názvy jsou **malými písmeny, bez diakritiky, slova oddělená podtržítkem** (`snake_case`). Výjimkou jsou sloupce v Bronze, které se [přebírají ze zdroje](#sloupce). U položek říká prefix, o jakou věc jde, u tabulek to říká schéma. Pojmenování položek a tabulek v souborech změněných v PR hlídá kontrola CI Standardy Fabricu a porušení PR zablokuje. Názvy sloupců CI v noteboocích nekontroluje, ověřují se při review PR.
  
 ## Položky ve Fabricu
  
@@ -44,21 +44,26 @@ Vrstvu tabulky určuje **schéma**, ne prefix v názvu. Lakehouse proto musí m�
 - **Technické tabulky** (logy běhů, seznam zdrojů, výsledky DQ) nepatří žádné vrstvě, a proto mají vlastní schéma `meta`.
 ## Sloupce
  
-**Bronze** přebírá názvy sloupců ze zdroje, jen malými písmeny. Nic se nepřekládá ani nepřejmenovává.
+**Bronze** přebírá názvy sloupců ze zdroje, jen malými písmeny. Nic se nepřekládá ani nepřejmenovává, diakritika zůstává. Povolené jsou jen dvě úpravy, obě podle [standardu Bronze, kap. 3](bronze.md#3-pojmenování):
+
+- znak, který Delta nepovolí (mezera, čárka, závorka…), se nahradí podtržítkem,
+- když se dva sloupce liší jen velikostí písmen, jeden se výslovně přejmenuje (ČSÚ: `REZIDENCE` → `rezidence_id`).
  
-**Silver** používá tyto přípony:
+**Silver** má názvy vždy bez diakritiky a používá tyto přípony:
  
 | Význam | Formát | Příklad |
 | --- | --- | --- |
-| Technický (surrogate) klíč | `<entita>_sk` | `person_sk`, `inspection_case_sk` |
+| Technický (surrogate) klíč | `<entita>_sk` | `payment_sk`, `inspection_case_sk` |
 | Business identifikátor | `<entita>_id` | `case_id`, `payment_id` |
+| Pseudonym (HMAC) | `<doména>_key` | `passenger_key`, `inspector_key` |
 | Datum | `<událost>_date` | `issue_date`, `due_date` |
 | Datum a čas | `<událost>_at` | `inspection_at`, `resolved_at` |
 | Částka | `<význam>_amount` | `refund_amount`, `outstanding_amount` |
 | Počet | `<co>_count` | `passenger_count` |
 | Ano/ne | `is_<stav>` nebo `has_<věc>` | `is_current`, `has_police_assistance` |
  
-- Cizí klíč se jmenuje **stejně jako klíč v cílové tabulce** (`person_sk` v kontrolách i v cestujících).
+- Cizí klíč se jmenuje **stejně jako klíč v cílové tabulce** (`passenger_key` v kontrolách i v cestujících).
+- Klíče osob (cestující, revizor, účet aplikace) jsou v Silver jen jako pseudonym `_key`, nikdy jako `_sk` nebo `_id`.
 - Nové odvozené sloupce pojmenováváme anglicky, ve stejném stylu jako zdrojová data.
 ## Technické sloupce
  
@@ -66,9 +71,11 @@ Začínají podtržítkem, aby se nepletly s daty.
  
 | Sloupec | Vrstva | Význam |
 | --- | --- | --- |
-| `_source` | Bronze | Odkud data přišla (název zdroje nebo souboru) |
+| `_source` | Bronze, Silver | Odkud data přišla (kód zdroje, např. `gtfs`) |
 | `_ingested_at` | Bronze, Silver | Čas načtení v UTC: v Bronze text ISO 8601, v Silver timestamp |
 | `_run_id` | Bronze, Silver | ID běhu, odkazuje na `meta.run_log` |
+| `_snapshot_date` | Bronze | Datum stažení snímku (jen GTFS a seznam zastávek PID) |
+| `_tz_verified` | Silver | Jestli je ověřená časová zóna zdroje |
 | `_valid_from`, `_valid_to`, `_is_current` | Silver | Historizace změn (SCD2) |
 | `_dq_issues` | Silver | Seznam porušených DQ pravidel, `null` = bez problému |
  
