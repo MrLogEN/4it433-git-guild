@@ -87,8 +87,10 @@ OWNER_DOMAIN = "doplňte"  # odpovědná doména pravidel podle registru pravide
 # check_volume). Závažnost: warning, quarantine, block (V2 kap. 11.1). Reakce: warning, set_null, quarantine,
 # stop (V2 kap. 5.2).
 RULES = [
-    {"rule_id": "key_incomplete", "column_name": "person_sk", "description": "Chybí PERSON_SK, klíč cestujícího",
+    {"rule_id": "pk_missing", "column_name": "person_sk", "description": "Chybí PERSON_SK, klíč cestujícího",
      "severity": "quarantine", "action": "quarantine", "expression": "person_sk IS NULL"},
+    {"rule_id": "key_incomplete", "column_name": "document_id", "severity": "warning", "action": "warning",
+     "description": "Chybí číslo dokladu, document_key je NULL", "expression": "document_id IS NULL"},
     {"rule_id": "birthdate_out_of_range", "column_name": "person_birthdate",
      "description": "Datum narození před rokem 1900 nebo po vytvoření záznamu", "severity": "warning",
      "action": "set_null",
@@ -152,7 +154,7 @@ try:
 
     # DQ nad původními hodnotami, před pseudonymizací (governance, Silver pravidlo 1). V meta.dq_issue a karanténě
     # je identitou řádku pseudonym, ne PERSON_SK: do meta.* patří jen povolené technické klíče (V2 kap. 5.3).
-    # Řádek bez person_sk (key_incomplete) má pseudonym NULL, proto záložní klíč z _run_id a pořadí řádku.
+    # Řádek bez person_sk (pk_missing) má pseudonym NULL, proto záložní klíč z _run_id a pořadí řádku.
     key = common.hmac_key(key_vault_url, hmac_secret_name)
     passenger_key = common.pseudonymize("person_sk", "passenger", key, "passenger_key", integer=True)
     row_key = pl.coalesce(passenger_key.cast(pl.String),

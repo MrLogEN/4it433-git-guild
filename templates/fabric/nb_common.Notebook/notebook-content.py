@@ -556,10 +556,11 @@ def ingest_files(run: tuple, source: str, url: str, members: dict, snapshot: boo
 
 
 def ingest_api(run: tuple, source: str, target_table: str, urls: dict, json_path: str = "",
-               snapshot: bool = False, **download_options) -> list:
+               snapshot: bool = False, root_fields: tuple = (), **download_options) -> list:
     """JSON nebo GeoJSON z jedné či víc URL do jedné tabulky. urls = {URL: název raw souboru}, aby se dvě
     odpovědi se stejným koncem URL (Nager.Date 2026 a 2027) nepřepsaly. json_path = klíče k záznamům
-    oddělené tečkou (stopGroups, features, hourly). Sloupcový tvar (Open-Meteo hourly) se převede na řádky."""
+    oddělené tečkou (stopGroups, features, hourly). Sloupcový tvar (Open-Meteo hourly) se převede na řádky.
+    root_fields = pole z kořene odpovědi, která se přidají ke každému záznamu (Open-Meteo latitude, longitude)."""
     def read() -> tuple:
         if not urls or not all(urls):
             raise ValueError(f"Chybí URL pro {target_table}, doplňte ji v notebooku zdroje.")
@@ -567,11 +568,12 @@ def ingest_api(run: tuple, source: str, target_table: str, urls: dict, json_path
         for url, filename in urls.items():
             content, path = fetch_raw(url, source, run[2], filename=filename, **download_options)
             data = json.loads(content)
+            root = {name: data[name] for name in root_fields}
             for key in [k for k in json_path.split(".") if k]:
                 data = data[key]
             if isinstance(data, dict) and data and all(isinstance(v, list) for v in data.values()):
                 data = columns_to_rows(data)
-            records += [data] if isinstance(data, dict) else data
+            records += [record | root for record in ([data] if isinstance(data, dict) else data)]
             paths.append(path)
         return _text_if_null_type(json_to_table(records)), " ".join(paths)
 
@@ -782,7 +784,9 @@ def check_bronze_runs(table: str, run_ids: list[str]) -> None:
     """Silver zpracuje jen dávky Bronze z dokončených běhů (V2 kap. 1.3).
 
     Každé _run_id ve čtených řádcích musí mít v meta.run_log řádek pro tuto tabulku se stavem SUCCESS nebo
-    WARNING a žádný FAILED. Běh, který ještě běží, v logu není (log se zapisuje na konci). Řádky běhu FAILED se
+    WARNING. Řádek FAILED dávku vyřadí, dokud ho neopraví pozdější zápis logu se stejným started_at a stavem
+    SUCCESS nebo WARNING (nb_bronze_run_log spuštěný znovu). Jiné started_at je jiná část tabulky ve stejném běhu
+    a její FAILED platí dál. Běh, který ještě běží, v logu není (log se zapisuje na konci). Řádky běhu FAILED se
     před opakováním z Bronze mažou (Bronze kap. 4). U Copy jobu zapíše řádek nb_bronze_run_log.
     """
     if not run_ids:
@@ -791,9 +795,10 @@ def check_bronze_runs(table: str, run_ids: list[str]) -> None:
     done, failed = set(), set()
     if dt is not None:
         log = pl.from_arrow(dt.to_pyarrow_dataset().to_table(
-            columns=["run_id", "status"], filter=ds.field("target_table") == table))
-        done = set(log.filter(pl.col("status").is_in(DONE_RUN_STATUSES))["run_id"].to_list())
-        failed = set(log.filter(pl.col("status") == "FAILED")["run_id"].to_list())
+            columns=["run_id", "started_at", "status"], filter=ds.field("target_table") == table))
+        parts = log.group_by("run_id", "started_at").agg(pl.col("status").is_in(DONE_RUN_STATUSES).any().alias("done"))
+        done = set(parts.filter(pl.col("done"))["run_id"].to_list())
+        failed = set(parts.filter(~pl.col("done"))["run_id"].to_list())
     bad = sorted(set(run_ids) - (done - failed))
     if bad:
         raise ValueError(f"{table}: {len(bad)} dávek Bronze nemá v meta.run_log dokončený běh (SUCCESS nebo "
@@ -1103,7 +1108,7 @@ def latest_per_key(df: pl.DataFrame, keys: list[str], version_column: str = "", 
     3. pozdější stav podle status_order (seznam hodnot status_column od nejranějšího stavu), když ho tabulka má,
     4. lexikograficky nejmenší hash obsahu.
     Když mezi rozdílnými řádky rozhodlo kritérium 3 nebo 4, vítěz dostane příznak dup_tiebreak (zpracuje
-    apply_dq). Řádky s chybějícím klíčem se neslučují, patří na ně pravidlo key_incomplete.
+    apply_dq). Řádky s chybějícím klíčem se neslučují, patří na ně pravidlo pk_missing.
     """
     times = [c for c in (version_column, "_ingested_at") if c]
     missing = [c for c in keys + times + [status_column] if c and c not in df.columns]
@@ -1177,17 +1182,20 @@ def build_hist(df: pl.DataFrame, target_table: str, ids: list[str], closed_at: d
 
 
 def flag_hist(df: pl.DataFrame, ids: list[str]) -> pl.DataFrame:
-    """Kontroly SCD2 pro každou identitu (V2 kap. 6.1), výsledek zpracuje apply_dq.
+    """Kontroly SCD2 pro každou identitu (V2 kap. 6.1 a 11.2), výsledek zpracuje apply_dq.
 
-    hist_overlap: verze se překrývají, včetně víc otevřených verzí. hist_invalid_interval: uzavřený interval
-    nemá kladnou délku. hist_current_flag_mismatch: _is_current neodpovídá _valid_to IS NULL.
+    hist_overlap: verze se překrývají. hist_multiple_current: víc otevřených verzí (ty se zároveň překrývají).
+    hist_nonpositive_interval: uzavřený interval nemá kladnou délku. hist_current_flag_mismatch: _is_current
+    neodpovídá _valid_to IS NULL. Všechna čtyři pravidla musí mít tabulka v meta.dq_rule.
     """
     end = pl.col("_valid_to").fill_null(pl.lit(OPEN_END).cast(df.schema["_valid_to"]))
     df = df.sort(ids + ["_valid_from"])
     overlap_prev = end.cum_max().shift(1).over(ids) > pl.col("_valid_from")
     overlap_next = end > pl.col("_valid_from").shift(-1).over(ids)
     df = add_flag(df, "hist_overlap", overlap_prev | overlap_next)
-    df = add_flag(df, "hist_invalid_interval", pl.col("_valid_to") <= pl.col("_valid_from"))
+    df = add_flag(df, "hist_multiple_current",
+                  pl.col("_valid_to").is_null() & (pl.col("_valid_to").is_null().sum().over(ids) > 1))
+    df = add_flag(df, "hist_nonpositive_interval", pl.col("_valid_to") <= pl.col("_valid_from"))
     return add_flag(df, "hist_current_flag_mismatch", ~pl.col("_is_current").eq_missing(pl.col("_valid_to").is_null()))
 
 
@@ -1204,7 +1212,7 @@ def flag_hist(df: pl.DataFrame, ids: list[str]) -> pl.DataFrame:
 
 # CELL ********************
 
-def flag_duplicate_key(df: pl.DataFrame, keys: list[str], rule_id: str = "key_duplicate") -> pl.DataFrame:
+def flag_duplicate_key(df: pl.DataFrame, keys: list[str], rule_id: str = "key_not_unique") -> pl.DataFrame:
     """Unikátnost klíče (V2 kap. 5.1): označí všechny řádky klíče, který je v df víckrát."""
     has_key = pl.all_horizontal([pl.col(k).is_not_null() for k in keys])
     return add_flag(df, rule_id, has_key & (pl.len().over(keys) > 1))
@@ -1496,7 +1504,7 @@ def write_silver(df: pl.DataFrame, target_table: str, keys: list[str] | None = N
         duplicated = int(df.select(keys).is_duplicated().sum())
         if incomplete or duplicated:
             raise ValueError(f"{target_table}: {incomplete} řádků bez klíče a {duplicated} s opakovaným klíčem "
-                             f"{keys}. Použijte pravidlo key_incomplete a latest_per_key.")
+                             f"{keys}. Použijte pravidlo pk_missing a latest_per_key.")
     data = df.to_arrow()
     existing = open_table(target_table)
     if keys and not overwrite and existing is not None:

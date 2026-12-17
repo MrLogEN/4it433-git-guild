@@ -15,6 +15,7 @@
 #
 # Hodinové počasí pro Prahu z historického archivu Open-Meteo za 1. 1. – 1. 8. 2026 do `bronze.openmeteo_hourly`.
 # Parametr `timezone` se vynechává, časy pak přijdou v UTC. Pole `hourly` se rozbalí na řádky (Bronze kap. 5).
+# Ke každému řádku se přidá `latitude` a `longitude` z odpovědi, Silver je má v klíči.
 #
 # **Kdy:** 1×. Pipeline `pl_bronze_jednorazove`.
 #
@@ -64,7 +65,7 @@ ARCHIVE_URL = (
 
 def load_openmeteo(run) -> list:
     return common.ingest_api(run, "openmeteo", "bronze.openmeteo_hourly", {ARCHIVE_URL: "archive.json"},
-                             json_path="hourly")
+                             json_path="hourly", root_fields=("latitude", "longitude"))
 
 # METADATA ********************
 

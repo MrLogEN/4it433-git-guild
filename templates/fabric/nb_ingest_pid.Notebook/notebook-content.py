@@ -14,7 +14,7 @@
 # # nb_ingest_pid
 #
 # Seznam zastávek PID (zastávky, uzly, pásma, souřadnice) do `bronze.pid_stops`, se `_snapshot_date`.
-# Ze dvou snímků staví Silver SCD2. Vnořené objekty (`stops`) zůstávají jako struktura.
+# Silver používá nejnovější úplný snímek, starší zůstává v Bronze. Vnořené objekty (`stops`) zůstávají jako struktura.
 #
 # **Kdy:** 2×, vždy ve stejný den jako GTFS. Pipeline `pl_bronze_snimky`.
 #

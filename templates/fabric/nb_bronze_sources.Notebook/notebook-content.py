@@ -96,7 +96,7 @@ def source_row(source: str, entity: str, source_object: str | None, target_table
 FABRIC_SQL = ["CESTUJICI", "REVIZOR", "PREPRAVNI_KONTROLA", "POHLEDAVKA", "PLATBA", "COLLECTION_VYMAHANI",
               "CLAIM_REKLAMACE_POKUTY", "REFUND", "PODNET_CESTUJICIHO"]
 AZURE_SQL = ["TICKET_SALE", "APP_USER", "APP_SESSION", "APP_EVENT", "APP_CAMPAIGN", "APP_STORE_REVIEW"]
-KEYS = {"CESTUJICI": "PERSON_SK", "TICKET_SALE": "TICKET_SALE_SK"}  # doplňte klíče ostatních tabulek
+KEYS = {"CESTUJICI": "PERSON_SK", "TICKET_SALE": "TICKET_SALE_ID"}  # doplňte klíče ostatních tabulek
 PID_LICENSE = "https://pid.cz/o-systemu/opendata/"
 
 rows = [
@@ -106,19 +106,24 @@ rows = [
     # Azure SQL: zóna je k ověření (Bronze kap. 5). Europe/Prague je předpoklad, tz_verified zůstává False.
     *[source_row("azure_sql", t.lower(), f"src.{t}", f"bronze.{t.lower()}", "twice", KEYS.get(t),
                  "Europe/Prague", False) for t in AZURE_SQL],
-    # GTFS a seznam zastávek PID nemají v načítaných souborech časy, zóna se nevyplňuje.
+    # GTFS, PID, svátky, ČSÚ a hranice MČ jsou místní data bez okamžiků. Zóna se přesto vyplňuje (Bronze kap. 6),
+    # tz_verified zůstává False.
     *[source_row("gtfs", entity, "https://data.pid.cz/PID_GTFS.zip", f"bronze.gtfs_{entity}", "snapshot", keys,
-                 license_url=PID_LICENSE)
+                 "Europe/Prague", license_url=PID_LICENSE)
       for entity, keys in [("agency", "agency_id"), ("routes", "route_id"), ("route_sub_agencies", None),
                            ("stops", "stop_id")]],
-    source_row("pid", "stops", None, "bronze.pid_stops", "snapshot", license_url=PID_LICENSE),  # doplňte URL
+    source_row("pid", "stops", None, "bronze.pid_stops", "snapshot", source_timezone="Europe/Prague",
+               license_url=PID_LICENSE),  # doplňte URL
     source_row("openmeteo", "hourly", "https://archive-api.open-meteo.com/v1/archive", "bronze.openmeteo_hourly",
                "once", "time", "UTC", True, "https://open-meteo.com/en/licence"),
     source_row("nager", "holidays", "https://date.nager.at/api/v3/PublicHolidays/<rok>/CZ", "bronze.nager_holidays",
-               "once", license_url="https://github.com/nager/Nager.Date/blob/main/LICENSE"),
+               "once", source_timezone="Europe/Prague",
+               license_url="https://github.com/nager/Nager.Date/blob/main/LICENSE"),
     source_row("csu", "accommodation", None, "bronze.csu_accommodation", "once",  # doplňte URL
+               source_timezone="Europe/Prague",
                license_url="https://csu.gov.cz/podminky_pro_vyuzivani_a_dalsi_zverejnovani_statistickych_udaju_csu"),
     source_row("praha", "districts", None, "bronze.praha_districts", "once",  # doplňte URL
+               source_timezone="Europe/Prague",
                license_url="https://opendata.praha.eu"),
 ]
 
