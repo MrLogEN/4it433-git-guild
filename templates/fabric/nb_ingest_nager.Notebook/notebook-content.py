@@ -52,8 +52,8 @@ run_date = ""  # datum běhu YYYY-MM-DD v UTC, prázdné = dnes; u snímků je t
 common = globals()["common"]  # funkce z nb_common (%run výše), přes globals() kvůli lintu (ruff F821)
 
 HOLIDAY_URLS = {  # URL -> název raw souboru
-    "https://date.nager.at/api/v3/PublicHolidays/<SEM_VLOŽTE_TENTO_ROK>/CZ": "PublicHolidays_2026_CZ.json",
-    "https://date.nager.at/api/v3/PublicHolidays/<SEM_VLOŽTE_NÁSLEDUJÍCÍ__ROK>/CZ": "PublicHolidays_2027_CZ.json",
+    "https://date.nager.at/api/v3/PublicHolidays/2026/CZ": "PublicHolidays_2026_CZ.json",
+    "https://date.nager.at/api/v3/PublicHolidays/2027/CZ": "PublicHolidays_2027_CZ.json",
 }
 
 

@@ -19,6 +19,8 @@ SUBTYPES = ("direct_identifier", "quasi_identifier")
 METHODS = ("keep", "hash", "generalize", "derive", "drop")
 NEEDS_TARGET = ("hash", "generalize", "derive")
 SNAKE = re.compile(r"_?[a-z0-9]+(?:_[a-z0-9]+)*")  # technické sloupce začínají podtržítkem
+# Bronze nechává názvy sloupců ze zdroje včetně diakritiky, jen malými písmeny a bez znaků, které nepovolí Delta.
+DELTA_FORBIDDEN = re.compile(r"[ ,;{}()\n\t=]")
 TABLE = re.compile(r"(?:bronze|silver)\.[a-z0-9]+(?:_[a-z0-9]+)*")
 
 enforced = os.environ["ENFORCE_CLASSIFICATION"] == "true"
@@ -52,7 +54,7 @@ def load_yaml(f):
         loader.dispose()
 
 
-def check_column(col, seen):
+def check_column(col, seen, bronze):
     """Problémy jednoho sloupce podle governance.md, sekce 1."""
     if not isinstance(col, dict):
         return ["položka v `columns` není slovník"]
@@ -61,8 +63,11 @@ def check_column(col, seen):
         return ["sloupec nemá `name`"]
     out = []
     p = f"`{name}`: "
-    if not SNAKE.fullmatch(name):
-        out.append(p + "název sloupce není malými písmeny (snake_case)")
+    if bronze:
+        if name != name.lower() or DELTA_FORBIDDEN.search(name):
+            out.append(p + "název sloupce Bronze má být ze zdroje, malými písmeny, zakázané znaky jako podtržítko")
+    elif not SNAKE.fullmatch(name):
+        out.append(p + "název sloupce není malými písmeny bez diakritiky (snake_case)")
     if name in seen:
         out.append(p + "sloupec je v souboru vícekrát")
     seen.add(name)
@@ -121,8 +126,9 @@ def check_file(path):
         out.append("`columns` chybí nebo je prázdné")
         return out
     seen = set()
+    bronze = isinstance(table, str) and table.startswith("bronze.")
     for col in columns:
-        out += check_column(col, seen)
+        out += check_column(col, seen, bronze)
     return out
 
 

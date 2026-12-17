@@ -9,10 +9,13 @@ Platná jsou pouze pravidla, která jsou ve větvi `main` ve složce `standards/
 | [`standards/commit.md`](standards/commit.md) | Formát commit zpráv a názvů PR |
 | [`standards/model_vetvi.md`](standards/model_vetvi.md) | Větve `main` a `dev`, Pull Requesty, releasy, Update ve Fabricu |
 | [`standards/pojmenovani_tabulek.md`](standards/pojmenovani_tabulek.md) | Názvy položek ve Fabricu, tabulek a sloupců |
+| [`standards/bronze.md`](standards/bronze.md) | Zdroje, ingest a vrstva Bronze |
+| [`standards/silver.md`](standards/silver.md) | Vrstva Silver: pravidla, datový model, katalog tabulek a pravidla datové kvality |
+| [`standards/governance.md`](standards/governance.md) | Klasifikace sloupců, přístupy, tajemství a logy |
 
 ## Zapojení kontrol do týmového repozitáře
 
-Kontroly běží v GitHub Actions při každém Pull Requestu do `main` a `dev`. Kontrola tajných klíčů a zpráv commitů běží navíc při každém pushi do `dev`, protože commity z Fabricu jdou do `dev` bez PR. Logika kontrol je jen v tomto repozitáři. Váš repozitář ji volá jedním krátkým souborem přes tag `v1`. Tag `v1` je posouvaný: když guilda opraví nebo vylepší kontroly tak, že nic nerozbije, přesune `v1` na novou verzi a váš repozitář ji použije od dalšího běhu bez úprav. Změnu, která by vám rozbila CI, vydá guilda pod novým tagem (`v2`) a oznámí ji, přejdete na ni úpravou `pr_check.yaml`. Změnu v tom, kdy se kontroly spouštějí, ale dostanete jen tak, že si `pr_check.yaml` zkopírujete znovu.
+Kontroly běží v GitHub Actions při každém Pull Requestu do `main` a `dev`. Kontrola tajných klíčů a zpráv commitů běží navíc při každém pushi do `dev`, protože commity z Fabricu jdou do `dev` bez PR. Logika kontrol je jen v tomto repozitáři. Váš repozitář ji volá jedním krátkým souborem přes tag `v2`. Tag `v2` je posouvaný: když guilda opraví nebo vylepší kontroly tak, že nic nerozbije, přesune `v2` na novou verzi a váš repozitář ji použije od dalšího běhu bez úprav. Změnu, která by vám rozbila CI, vydá guilda pod novým tagem (`v3`) a oznámí ji, přejdete na ni úpravou `pr_check.yaml`. Změnu v tom, kdy se kontroly spouštějí, ale dostanete jen tak, že si `pr_check.yaml` zkopírujete znovu.
 
 1. Zkopírujte soubor [`templates/pr_check.yaml`](templates/pr_check.yaml) do svého repozitáře **přesně do umístění `.github/workflows/pr_check.yaml`**. Neměňte v něm nic kromě nastavení popsaného níže.
 2. Commitněte ho do `dev` se zprávou `ci: zapojení kontrol guildy` a pošlete PR do `main`.
@@ -30,7 +33,7 @@ Co se kontroluje:
 | Zdrojová větev PR do main | PR do `main` jde jen z `dev` podle [modelu větví](standards/model_vetvi.md) |
 | Standardy Fabricu | V souborech, které PR přidal nebo změnil: názvy položek Fabricu (`lh_`, `nb_`, `pl_`, `cj_`, `env_`) a tabulek (`bronze.`, `silver.`, `meta.`) podle [konvence](standards/pojmenovani_tabulek.md), zápis do jiného schématu (`dbo.`), Spark v noteboocích. U notebooků se čte jen kód, komentáře a docstringy ne. Dále `run_id` v parametrech notebooků `nb_ingest_*`, v `nb_silver_*` připojení ke zdroji (`requests`, `pyodbc`, `sql_connection` apod.) a instalaci knihoven (`%pip`) podle [standardu Silver, kap. 8](standards/silver.md#8-notebook-a-běh), datové soubory (`*.parquet`, `*.csv`) v repozitáři. Zatím jen varuje |
 | Povinné sekce README | Nadpisy `## …` povinných sekcí v `README.md` podle [seznamu T7](https://github.com/MrLogEN/4it433-git-guild/issues/9). Kontroluje se jen přítomnost nadpisu, ne obsah. Zatím jen varuje |
-| Klasifikace sloupců | Klasifikační soubory `docs/klasifikace/<tabulka>.yml`, které PR přidal nebo změnil, podle [governance, sekce 1](standards/governance.md): třída a metoda u každého sloupce, podtyp a zákaz `keep` u `personal`, `target` a `domain` podle metody jako text, názvy malými písmeny, duplicitní klíče v YAML. Zatím jen varuje |
+| Klasifikace sloupců | Klasifikační soubory `docs/klasifikace/<tabulka>.yml`, které PR přidal nebo změnil, podle [governance, sekce 1](standards/governance.md): třída a metoda u každého sloupce, podtyp a zákaz `keep` u `personal`, `target` a `domain` podle metody jako text, názvy malými písmeny (sloupce Bronze smí mít diakritiku ze zdroje), duplicitní klíče v YAML. Zatím jen varuje |
 | Výsledek | Souhrn všech kontrol v jedné tabulce. Selže, když selhala kterákoli kontrola výše. Tuto jedinou kontrolu vyžaduje ruleset pro `main` |
 
 Výsledky najdete na dvou místech:

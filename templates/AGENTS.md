@@ -11,6 +11,9 @@ Závazná pravidla práce s Gitem a GitHubem určuje guilda Git, CI/CD a governa
 | [Konvence commit zpráv](https://github.com/MrLogEN/4it433-git-guild/blob/main/standards/commit.md) | před každým commitem a před založením PR |
 | [Model větví](https://github.com/MrLogEN/4it433-git-guild/blob/main/standards/model_vetvi.md) | před prací s větvemi, PR a releasy |
 | [Konvence pojmenování](https://github.com/MrLogEN/4it433-git-guild/blob/main/standards/pojmenovani_tabulek.md) | při pojmenování položky ve Fabricu, tabulky nebo sloupce |
+| [Standard Bronze](https://github.com/MrLogEN/4it433-git-guild/blob/main/standards/bronze.md) | před úpravou ingestu, tabulek Bronze, `meta.sources` a `meta.run_log` |
+| [Standard Silver](https://github.com/MrLogEN/4it433-git-guild/blob/main/standards/silver.md) | před návrhem tabulky Silver, pravidla DQ nebo historizace |
+| [Governance](https://github.com/MrLogEN/4it433-git-guild/blob/main/standards/governance.md) | před prací s osobními údaji, klasifikací sloupců, tajemstvími a logy |
 
 ## Nejdůležitější pravidla
 
@@ -30,7 +33,7 @@ Závazná pravidla práce s Gitem a GitHubem určuje guilda Git, CI/CD a governa
 
 ## Kontroly v CI
 
-Každý PR do `main` a `dev` spouští kontroly guildy (`.github/workflows/pr_check.yaml`): tajné klíče (gitleaks), lint (ruff), formát názvu PR a commit zpráv, standardy Fabricu (pojmenování položek a tabulek, Spark v noteboocích, v Silver noteboocích připojení ke zdroji a instalace knihoven, data v repozitáři) a u PR do `main` zdrojovou větev (jen z `dev`). Kontrola tajných klíčů běží i při každém pushi do `dev`. Pokud kontrola selže, oprav příčinu dalším commitem, chybný název PR oprav přejmenováním PR. Kontrolu nevypínej, neobcházej a `.github/workflows/pr_check.yaml` neupravuj, spravuje ho guilda.
+Každý PR do `main` a `dev` spouští kontroly guildy (`.github/workflows/pr_check.yaml`): tajné klíče (gitleaks), lint (ruff), formát názvu PR a commit zpráv, standardy Fabricu (pojmenování položek a tabulek, Spark v noteboocích, v Silver noteboocích připojení ke zdroji a instalace knihoven, data v repozitáři), klasifikaci sloupců (`docs/klasifikace/*.yml`), povinné sekce README a u PR do `main` zdrojovou větev (jen z `dev`). Kontrola tajných klíčů a commit zpráv běží i při každém pushi do `dev`. Pokud kontrola selže, oprav příčinu dalším commitem, chybný název PR oprav přejmenováním PR. Kontrolu nevypínej, neobcházej a `.github/workflows/pr_check.yaml` neupravuj, spravuje ho guilda.
 
 ## Když si nejsi jistý
 
