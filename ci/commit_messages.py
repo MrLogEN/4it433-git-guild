@@ -25,7 +25,9 @@ def problem(line):
 # Název PR jde opravit kdykoli, commity v dev už ne. Proto má každý svůj přepínač.
 title_enforced = os.environ["ENFORCE_TITLE"] == "true"
 commits_enforced = os.environ["ENFORCE_COMMITS"] == "true"
-items = [("název PR", os.environ["PR_TITLE"], title_enforced)]
+# Při pushi do dev žádný PR není, kontrolují se jen commity.
+is_pr = os.environ["GITHUB_EVENT_NAME"] == "pull_request"
+items = [("název PR", os.environ["PR_TITLE"], title_enforced)] if is_pr else []
 with open("commits.jsonl") as f:
     items += [(c["sha"], c["msg"], commits_enforced) for c in map(json.loads, f)]
 
