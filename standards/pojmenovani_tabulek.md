@@ -1,6 +1,6 @@
 # Konvence pojmenování
  
-Všechny názvy jsou **malými písmeny, bez diakritiky, slova oddělená podtržítkem** (`snake_case`). Výjimkou jsou sloupce v Bronze, které se [přebírají ze zdroje](#sloupce). U položek říká prefix, o jakou věc jde, u tabulek to říká schéma. Pojmenování položek a tabulek v souborech změněných v PR hlídá kontrola CI Standardy Fabricu. Zatím jen varuje, dodržení konvence se proto ověřuje i při review PR.
+Všechny názvy jsou **malými písmeny, bez diakritiky, slova oddělená podtržítkem** (`snake_case`). Výjimkou jsou sloupce v Bronze, které se [přebírají ze zdroje](#sloupce). U položek říká prefix, o jakou věc jde, u tabulek to říká schéma. Pojmenování položek a tabulek v souborech změněných v PR hlídá kontrola CI Standardy Fabricu a porušení PR zablokuje. Názvy sloupců CI v noteboocích nekontroluje, ověřují se při review PR.
  
 ## Položky ve Fabricu
  
