@@ -17,6 +17,7 @@ Další soubory pro týmové repozitáře (postup zapojení je v [hlavním READM
 | [`pull_request_template.md`](pull_request_template.md) | `.github/pull_request_template.md` | Šablona popisu PR s checklistem |
 | [`AGENTS.md`](AGENTS.md), [`CLAUDE.md`](CLAUDE.md) | kořen repozitáře | Pokyny pro AI asistenty podle pravidel guildy |
 | [`CODEOWNERS`](CODEOWNERS) | `.github/CODEOWNERS` | Code owneři, jejichž schválení vyžaduje ruleset pro `main` |
+| [`classification_cestujici.yml`](classification_cestujici.yml) | `docs/klasifikace/cestujici.yml` | Vzor klasifikace sloupců, jeden soubor na tabulku Bronze |
 | [`fabric/`](fabric/) | složka s Fabric položkami v repozitáři | Vzorové notebooky a pipeline pro Bronze a Silver, viz [níže](#vzorové-notebooky-a-pipeline) |
 
 Šablona pro `main` vyžaduje schválení od code ownera a schválení posledního pushnutí, které změnilo obsah PR, někým jiným než jeho autorem. Jedno schválení může splnit obě podmínky, pokud ho po posledním pushnutí udělí code owner, který tento push neprovedl.
@@ -28,16 +29,22 @@ Další soubory pro týmové repozitáře (postup zapojení je v [hlavním READM
 | Položka | Co dělá |
 | --- | --- |
 | [`nb_common`](fabric/nb_common.Notebook/notebook-content.py) | Sdílené funkce. Společné: `log_run` (řádek do `meta.run_log`), `safe_error` a `print_error`. Bronze: `fetch_raw` (surový soubor do `Files/raw/`), `write_bronze` (technické sloupce a append). Silver podle standardu Silver V2: čtení dokončených dávek Bronze, převod času i z textu se zachováním původní hodnoty a pravidly pro změnu času, pseudonymizace HMAC ve formátu `["v1", domain, hodnota]`, technický klíč a hash obsahu SHA-256, deduplikace, SCD2 (`build_hist`), DQ pravidla s reakcemi, `meta.dq_issue` a karanténou, MERGE a watermark. |
-| [`nb_ingest_openmeteo`](fabric/nb_ingest_openmeteo.Notebook/notebook-content.py) | Vzor ingestu z API: archiv počasí do `bronze.openmeteo_hourly`. |
-| [`nb_ingest_gtfs`](fabric/nb_ingest_gtfs.Notebook/notebook-content.py) | Vzor ingestu souboru: ZIP s GTFS do `bronze.gtfs_agency`, `gtfs_routes`, `gtfs_route_sub_agencies` a `gtfs_stops`, se sloupcem `_snapshot_date`. |
+| [`nb_bronze_load`](fabric/nb_bronze_load.Notebook/notebook-content.py) | Spustí zdroje z parametru `sources` (soubory a API) postupně v jedné relaci. |
+| [`nb_ingest_openmeteo`](fabric/nb_ingest_openmeteo.Notebook/notebook-content.py) | Ingest z API: archiv počasí do `bronze.openmeteo_hourly`, se souřadnicemi `latitude` a `longitude`. |
+| [`nb_ingest_gtfs`](fabric/nb_ingest_gtfs.Notebook/notebook-content.py) | Ingest souboru: ZIP s GTFS do `bronze.gtfs_agency`, `gtfs_routes`, `gtfs_route_sub_agencies` a `gtfs_stops`, se sloupcem `_snapshot_date`. |
+| [`nb_ingest_pid`](fabric/nb_ingest_pid.Notebook/notebook-content.py), [`nb_ingest_nager`](fabric/nb_ingest_nager.Notebook/notebook-content.py), [`nb_ingest_csu`](fabric/nb_ingest_csu.Notebook/notebook-content.py), [`nb_ingest_praha`](fabric/nb_ingest_praha.Notebook/notebook-content.py) | Ingest seznamu zastávek PID, státních svátků, ubytování ČSÚ a hranic městských částí. |
+| [`nb_ingest_azure_sql`](fabric/nb_ingest_azure_sql.Notebook/notebook-content.py), [`nb_ingest_fabric_sql`](fabric/nb_ingest_fabric_sql.Notebook/notebook-content.py) | Ingest SQL zdrojů po tabulkách a dávkách, alternativa ke Copy jobu. |
 | [`nb_bronze_run_log`](fabric/nb_bronze_run_log.Notebook/notebook-content.py) | Zápis běhu Copy jobu (Fabric SQL, Azure SQL) do `meta.run_log`: `rows_source` z výsledku Copy jobu, `rows_written` a `watermark_to` spočítá v Bronze. |
 | [`nb_bronze_migrace`](fabric/nb_bronze_migrace.Notebook/notebook-content.py) | Převod už načteného Fabric SQL (`dbo.bronze_*`, `_loaded_at`) do `bronze.<tabulka>` podle kap. 2.3: záloha, převod, kontrola počtů, úklid. |
 | [`nb_bronze_sources`](fabric/nb_bronze_sources.Notebook/notebook-content.py) | Vzor tabulky `meta.sources` se všemi zdroji ze standardu. |
 | [`nb_silver_cestujici`](fabric/nb_silver_cestujici.Notebook/notebook-content.py) | Vzor Silver notebooku: pravidla DQ v `meta.dq_rule`, klasifikace podle [`classification_cestujici.yml`](classification_cestujici.yml), DQ před pseudonymizací, deduplikace, zápis do `silver.cestujici`. |
+| [`pl_bronze_snimky`](fabric/pl_bronze_snimky.DataPipeline/pipeline-content.json) | GTFS a seznam zastávek PID v jednom běhu přes `nb_bronze_load`, 2× za kurz. |
+| [`pl_bronze_jednorazove`](fabric/pl_bronze_jednorazove.DataPipeline/pipeline-content.json) | Open-Meteo, svátky, ČSÚ a hranice městských částí v jednom běhu přes `nb_bronze_load`, 1×. |
+| [`pl_bronze_azure_sql`](fabric/pl_bronze_azure_sql.DataPipeline/pipeline-content.json) | Azure SQL po tabulkách přes `nb_ingest_azure_sql`. |
 | [`pl_ingest_gtfs`](fabric/pl_ingest_gtfs.DataPipeline/pipeline-content.json) | Pipeline pro `nb_ingest_gtfs`: předá `run_id` (`@pipeline().RunId`) a `run_date`. Bez plánu, opakování vypnuté. |
 | [`pl_silver`](fabric/pl_silver.DataPipeline/pipeline-content.json) | Pipeline pro Silver: spustí `nb_silver_cestujici`, další Silver notebooky se přidají jako další aktivity. |
 
-**Jeden notebook na zdroj** (`nb_ingest_<zdroj>`, Bronze kap. 2). Pro další zdroje (`pid`, `nager`, `csu`, `praha`) zkopírujte bližší vzor a změňte URL, cílovou tabulku a převod odpovědi. Fabric SQL a Azure SQL se nenačítají notebookem, ale Copy jobem. Po každém běhu Copy jobu spusťte `nb_bronze_run_log`.
+**Jeden notebook na zdroj** (`nb_ingest_<zdroj>`, Bronze kap. 2). Hodnoty označené `doplňte` nebo `TODO` (např. URL) vyplňte před spuštěním. Fabric SQL a Azure SQL načte tým buď notebookem `nb_ingest_fabric_sql` / `nb_ingest_azure_sql`, nebo Copy jobem. Po každém běhu Copy jobu spusťte `nb_bronze_run_log`.
 
 **Jak notebook převezme funkce z `nb_common`:** Hned za buňkou parametrů je samostatná buňka s `%run nb_common`. Smí obsahovat jen tento jeden řádek: žádný další kód, komentář ani jiný magic příkaz, jinak Fabric skončí chybou `MagicUsageError: %run cannot run with other code or magic commands`. V další buňce je první řádek kódu `common = globals()["common"]` a funkce se volají jako `common.write_bronze(...)`. Přes `globals()` je to kvůli ruffu: funkce vložené přes `%run` by jinak hlásil jako nedefinované (F821).
 
@@ -55,8 +62,8 @@ Použití:
 1. Zkopírujte potřebné složky (vždy i `nb_common`) do složky s Fabric položkami ve svém repozitáři, commitněte je do `dev` a ve Fabricu klikněte v Source control na **Update**. Ve Fabricu ověřte, že buňka `%run nb_common` zůstala magic příkazem a že v ní není nic jiného.
 2. Spusťte `nb_bronze_sources`. Hodnoty označené `doplňte` vyplňte před tím.
 3. Ingest spouštějte jen tak často, jak určuje Bronze kap. 2. Notebooky řádky jen přidávají (append-only), každé spuštění zapíše do Bronze další kopii. Ze stejného důvodu mají pipeline vypnuté opakování (`retry`).
-4. Silver spouštějte až po doběhnutí Bronze. `read_bronze` to ověří: dávka Bronze bez dokončeného běhu (`SUCCESS` nebo `WARNING`) v `meta.run_log` ukončí Silver chybou. U Copy jobu proto nejdřív zapište log přes `nb_bronze_run_log`. HMAC klíč je v Key Vault, pipeline dostane jen adresu trezoru a název tajemství.
-5. Pravidla DQ drží každý Silver notebook v seznamu `RULES` a zapíše je do `meta.dq_rule` přes `register_dq_rules`. Každé pravidlo má kód, podmínku, závažnost, reakci (`warning`, `set_null`, `quarantine`, `stop`) a odpovědnou doménu. Hodnotu `owner_domain` doplňte podle registru pravidel DQ. `register_dq_rules` zapisuje přes MERGE podle `rule_id` a `target_table`, takže paralelní Silver notebooky si pravidla nepřepíšou. MERGE nepřidává sloupce: starší tabulka `meta.dq_rule` bez `action` nebo `owner_domain` se při prvním zápisu jednorázově přepíše s novým schématem. Tento první běh nespouštějte souběžně s dalšími Silver notebooky.
+4. Silver spouštějte až po doběhnutí Bronze. `read_bronze` to ověří: dávka Bronze bez dokončeného běhu (`SUCCESS` nebo `WARNING`) v `meta.run_log` ukončí Silver chybou. U Copy jobu proto nejdřív zapište log přes `nb_bronze_run_log`. Když zápis logu skončí `FAILED`, opravte příčinu a spusťte ho znovu se stejným `run_id` i `started_at`, původní řádek nemažte. HMAC klíč je v Key Vault, pipeline dostane jen adresu trezoru a název tajemství.
+5. Pravidla DQ drží každý Silver notebook v seznamu `RULES` a zapíše je do `meta.dq_rule` přes `register_dq_rules`. Každé pravidlo má kód, podmínku, závažnost, reakci (`warning`, `set_null`, `quarantine`, `stop`) a odpovědnou doménu. Kódy pravidel musí odpovídat [registru](../standards/silver.md#11-registr-pravidel-dq). Tabulky `_hist` potřebují všechna čtyři pravidla `hist_*`, která označuje `flag_hist`. Hodnotu `owner_domain` doplňte podle registru pravidel DQ. `register_dq_rules` zapisuje přes MERGE podle `rule_id` a `target_table`, takže paralelní Silver notebooky si pravidla nepřepíšou. MERGE nepřidává sloupce: starší tabulka `meta.dq_rule` bez `action` nebo `owner_domain` se při prvním zápisu jednorázově přepíše s novým schématem. Tento první běh nespouštějte souběžně s dalšími Silver notebooky.
 
 Existující Bronze tabulka s `_ingested_at` typu `timestamp` se před dalším appendem musí převést na text. `write_bronze` jinak skončí chybou.
 
@@ -67,18 +74,6 @@ Automatický retry zůstává vypnutý (`retry: 0`) i u plánovaných běhů.
 1. Po skončení neúspěšného běhu najděte jeho `_run_id` a všechny cílové tabulky podle parametrů běhu a `meta.run_log`. U Copy jobu použijte ID z historie běhů a pokud záznam chybí, zapište ho přes `nb_bronze_run_log` s `copy_status = FAILED`.
 2. Z každé dotčené Bronze tabulky smažte pouze řádky s `_run_id` původního běhu, včetně tabulek se stavem `SUCCESS`. V Python notebooku použijte `DeltaTable.delete` s podmínkou `_run_id = '<ID původního běhu>'`. Ověřte, že tento běh v cílových tabulkách nezanechal řádky. Záznamy v `meta.run_log` nemažte.
 3. Ručně spusťte celý ingest se stejnými parametry zdroje (u Copy jobu včetně případné podmínky pro část tabulky) a novým `_run_id`. Pro soubory a API se použije datum nového běhu v UTC, nikoli soubor z předchozího dne.
-
-### Formát zpráv commitů
-
-Ruleset `commit-message-format.json` je **volitelný**. Pravidla pro text commit zpráv (*metadata restrictions*) nabízí GitHub jen organizacím s plánem Enterprise. Když import selže nebo pravidlo v nabídce chybí, ruleset vynechte, zprávy pak hlídá jen CI.
-
-Ruleset kontroluje jen **první řádek** zprávy, tělo pod ním je volné. Merge commity (`Merge …`) a revert commity (`Revert "…"`) pouští bez kontroly, stejně jako CI.
-
-```regex
-^(?:Merge |Revert "|(ingest|bronze|silver|dq|gov|explore|sablony|ci|infra|docs|milnik)(\([a-z0-9_-]+\))?!?: (?:[^\s\p{Lu}.]|[^\s\p{Lu}].{0,66}[^.\n])(?:\n|$))
-```
-
-Platné příklady: `docs: upřesnění pravidel`, `silver(model_1)!: změna schématu` a jakákoli z nich s tělem odděleným prázdným řádkem. Po `: ` popis nesmí začínat velkým písmenem ani bílým znakem, nesmí končit tečkou a může mít nejvýše 68 znaků. Rulesety používají syntaxi RE2 bez lookaheadu, proto ruleset nehlídá přesně limit 72 znaků na celý první řádek (pustí popis do 68 znaků bez ohledu na délku oblasti a předmětu, takže první řádek může být i delší než 72). Přesnou délku a ostatní pravidla hlídá CI, viz [konvence commit zpráv](../standards/commit.md#kontrola-v-ci).
 
 ### Import do cílového repozitáře
 
