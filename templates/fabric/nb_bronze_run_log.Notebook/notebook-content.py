@@ -67,7 +67,7 @@ watermark_columns = "{}"  # JSON {"TICKET_SALE": "UPDATED_AT"}: jen velké tabul
 
 # CELL ********************
 
-# MAGIC %run nb_common
+%run nb_common
 
 # METADATA ********************
 

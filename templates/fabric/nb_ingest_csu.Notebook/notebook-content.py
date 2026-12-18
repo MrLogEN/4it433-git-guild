@@ -44,7 +44,7 @@ run_date = ""  # datum běhu YYYY-MM-DD v UTC, prázdné = dnes; u snímků je t
 
 # CELL ********************
 
-# MAGIC %run nb_common
+%run nb_common
 
 # METADATA ********************
 

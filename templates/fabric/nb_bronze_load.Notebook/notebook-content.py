@@ -54,7 +54,7 @@ BRONZE_LOAD = {"lakehouse": lakehouse, "run_id": run_id, "run_date": run_date, "
 
 # CELL ********************
 
-# MAGIC %run nb_common
+%run nb_common
 
 # METADATA ********************
 
@@ -65,7 +65,7 @@ BRONZE_LOAD = {"lakehouse": lakehouse, "run_id": run_id, "run_date": run_date, "
 
 # CELL ********************
 
-# MAGIC %run nb_ingest_gtfs
+%run nb_ingest_gtfs
 
 # METADATA ********************
 
@@ -76,7 +76,7 @@ BRONZE_LOAD = {"lakehouse": lakehouse, "run_id": run_id, "run_date": run_date, "
 
 # CELL ********************
 
-# MAGIC %run nb_ingest_pid
+%run nb_ingest_pid
 
 # METADATA ********************
 
@@ -87,7 +87,7 @@ BRONZE_LOAD = {"lakehouse": lakehouse, "run_id": run_id, "run_date": run_date, "
 
 # CELL ********************
 
-# MAGIC %run nb_ingest_openmeteo
+%run nb_ingest_openmeteo
 
 # METADATA ********************
 
@@ -98,7 +98,7 @@ BRONZE_LOAD = {"lakehouse": lakehouse, "run_id": run_id, "run_date": run_date, "
 
 # CELL ********************
 
-# MAGIC %run nb_ingest_nager
+%run nb_ingest_nager
 
 # METADATA ********************
 
@@ -109,7 +109,7 @@ BRONZE_LOAD = {"lakehouse": lakehouse, "run_id": run_id, "run_date": run_date, "
 
 # CELL ********************
 
-# MAGIC %run nb_ingest_csu
+%run nb_ingest_csu
 
 # METADATA ********************
 
@@ -120,7 +120,7 @@ BRONZE_LOAD = {"lakehouse": lakehouse, "run_id": run_id, "run_date": run_date, "
 
 # CELL ********************
 
-# MAGIC %run nb_ingest_praha
+%run nb_ingest_praha
 
 # METADATA ********************
 
