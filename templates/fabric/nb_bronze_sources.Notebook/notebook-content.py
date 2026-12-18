@@ -48,7 +48,7 @@ lakehouse = "lh_team_00"  # lakehouse týmu
 
 # CELL ********************
 
-# MAGIC %run nb_common
+%run nb_common
 
 # METADATA ********************
 

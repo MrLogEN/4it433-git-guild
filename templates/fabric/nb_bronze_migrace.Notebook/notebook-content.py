@@ -62,7 +62,7 @@ drop_old_tables = True  # krok 4: smazat staré tabulky po úspěšné kontrole 
 
 # CELL ********************
 
-# MAGIC %run nb_common
+%run nb_common
 
 # METADATA ********************
 

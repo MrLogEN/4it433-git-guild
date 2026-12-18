@@ -47,7 +47,7 @@ sql_where = ""
 
 # CELL ********************
 
-# MAGIC %run nb_common
+%run nb_common
 
 # METADATA ********************
 

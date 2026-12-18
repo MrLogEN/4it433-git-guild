@@ -53,7 +53,7 @@ sql_where = ""  # volitelně další podmínka v SQL
 
 # CELL ********************
 
-# MAGIC %run nb_common
+%run nb_common
 
 # METADATA ********************
 
