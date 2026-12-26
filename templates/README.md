@@ -57,7 +57,95 @@ Další soubory pro týmové repozitáře (postup zapojení je v [hlavním READM
 - Do sloupce `error_message` se zapisuje jen typ chyby, u HTTP stavový kód, u databáze SQLSTATE a funkce, kde chyba vznikla. Text výjimky může obsahovat token z URL nebo osobní údaj, proto se nezapisuje ani nevypisuje. `print_error` vypíše do výstupu buňky stejný bezpečný text a řádky tracebacku bez textu výjimky. Notebook chybu vyhazuje jako `raise RuntimeError(common.safe_error(e)) from None`, aby původní text nevypsal ani Fabric.
 - Tajné hlavičky pro API: `common.fetch_raw(url, ..., secrets={"X-Api-Key": "nazev-tajemstvi"}, key_vault_url="https://<nazev>.vault.azure.net/")`. Hodnotu notebook načte z Key Vault pod identitou běhu a pošle ji jen přes HTTPS bez přesměrování. Veřejné hlavičky patří do `headers`.
 
-Použití:
+### Příprava
+
+1. Ve workspace smažte notebooky se stejnými názvy jako v ZIPu, včetně starších kopií s `(1)`. Data v lakehouse to nesmaže.
+2. Importujte všech souborů `.ipynb` (**Import → Notebook → From this computer**).
+3. Zkontrolujte názvy: přesně `nb_common`, `nb_bronze_load`, `nb_ingest_gtfs`… bez `(1)`. `%run` hledá notebook podle názvu.
+4. Ověřte, že lakehouse `lh_team_<N>` existuje a má zapnutá schémata. Notebooky si ho najdou samy podle parametru `lakehouse`, k notebooku ho připojovat nemusíte.
+5. Na `TICKET_SALE` a `APP_EVENT` si zjistěte přidělený termín. Mimo něj je nenačítejte.
+
+Před prvním během zjistěte, co už tým načetl, ať nic nenačítáte dvakrát. V SQL endpointu `lh_team_<N>`:
+
+```sql
+SELECT TABLE_SCHEMA, TABLE_NAME
+FROM INFORMATION_SCHEMA.TABLES
+WHERE TABLE_SCHEMA IN ('bronze', 'meta', 'dbo')
+ORDER BY TABLE_SCHEMA, TABLE_NAME
+```
+
+Pokud existuje `meta.run_log`, ukažte si i dřívější běhy:
+
+```sql
+SELECT run_id, target_table, status, rows_source, rows_written, started_at
+FROM meta.run_log
+ORDER BY started_at
+```
+
+![alt](img_ingest_architecture.jpg)
+
+
+### Načítání pro snímek GTFS a zastávek PID
+
+Standard chce dva snímky: před 13. 12. a po 13. 12. (změna jízdních řádů). Ke dni 17. 12. jde načíst už jen snímek po změně. Pokud ho už máte, tento krok vynechte.
+
+1. Otevřete `nb_bronze_load` a v buňce parametrů nastavte `sources = "gtfs,pid"`. `run_id` a `run_date` nechte prázdné.
+2. **Run all.** Nahoře ve výstupu je `run_id: …`, pod ním řádek za každou tabulku.
+3. Zastavte relaci.
+
+### Načítání pro jednorázové zdroje
+
+Open-Meteo, svátky Nager, ČSÚ a hranice městských částí se načítají jednou, jedním během.
+
+1. V `nb_bronze_load` nastavte `sources = "openmeteo,nager,csu,praha"`, ostatní parametry prázdné.
+2. **Run all.** ČSÚ má kolem 458 tisíc řádků, celý běh trvá jednotky minut.
+3. Zastavte relaci.
+
+Zdroje, které už máte se stavem `SUCCESS`, ze seznamu `sources` vynechte. Když ve městských částech selže chyba `KeyError`, ArcGIS soubor ještě nevygeneroval: otevřete URL z `nb_ingest_praha` jednou v prohlížeči, smažte řádky běhu ze všech jeho tabulek (část o selhání) a spusťte běh znovu se stejným `sources`.
+
+
+### Načítání Azure SQL pomocí notebooku
+
+Vše přes notebook `nb_ingest_azure_sql` (server je doplněný, přihlášení jde vaším účtem Entra). Každé spuštění = jeden běh s vlastním `_run_id`. Parametry, které nejsou uvedené, nechte prázdné a `time_check = "false"`.
+
+**5a. Malé tabulky (kdykoli)**
+
+| Parametr | Hodnota |
+| --- | --- |
+| `source_tables` | `APP_USER,APP_SESSION,APP_CAMPAIGN,APP_STORE_REVIEW` |
+
+**5b. Velké tabulky (jen v přiděleném termínu)**
+
+Nejdřív kontrola času, která jen spočítá řádky ve zdroji a nic nezapíše:
+
+| Parametr | Hodnota |
+| --- | --- |
+| `source_tables` | `TICKET_SALE` |
+| `time_column` | `UPDATED_AT` |
+| `time_check` | `true` |
+
+Výpis ukáže rozsah časů a kolik řádků má prázdný čas nebo jiný formát. Pak načtěte tabulku po měsících, každý měsíc jen jednou. **Nebo je možné uvést název tabulky a načítat najednou**:
+
+| Parametr | Hodnota |
+| --- | --- |
+| `source_tables` | `TICKET_SALE` |
+| `time_column` | `UPDATED_AT` |
+| `time_from` | `2026-01-01` (včetně) |
+| `time_to` | `2026-02-01` (bez), další běh `2026-02-01` až `2026-03-01` atd. podle rozsahu z kontroly |
+
+Poslední část s prázdným `time_to`. Řádky bez času nebo v jiném formátu (pokud je kontrola našla) načtěte jednou zvlášť: prázdný `time_column`, `sql_where = "TRY_CONVERT(datetime2, [UPDATED_AT]) IS NULL"`.
+
+Stejně `APP_EVENT` se sloupcem času události (název ověřte ve zdroji). Po načtení velké tabulky sloučte malé soubory: v Python notebooku po `%run nb_common` zavolejte `common.use_lakehouse("lh_team_<N>")` a `common.open_table("bronze.ticket_sale").optimize.compact()`.
+
+**5c. 2. načtení (druhá polovina prosince)**
+
+1. Malé tabulky stejně jako 5a.
+2. Velké tabulky jen přírůstek: `time_from` = nejvyšší `watermark_to` z 1. načtení (dotaz v části o kontrole) **mínus 3 dny**, `time_to` prázdné. Například `watermark_to = 2026-08-01 23:59:59` → `time_from = "2026-07-29"`.
+
+Běh je v pořádku, když má každá jeho tabulka v `meta.run_log` stav `SUCCESS`, `rows_source` = `rows_written` a prázdný `error_message`:
+
+
+## Použití
 
 1. Zkopírujte potřebné složky (vždy i `nb_common`) do složky s Fabric položkami ve svém repozitáři, commitněte je do `dev` a ve Fabricu klikněte v Source control na **Update**. Ve Fabricu ověřte, že buňka `%run nb_common` zůstala magic příkazem a že v ní není nic jiného.
 2. Spusťte `nb_bronze_sources`. Hodnoty označené `doplňte` vyplňte před tím.
